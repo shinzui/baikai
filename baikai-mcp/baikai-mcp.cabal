@@ -54,13 +54,16 @@ library
   exposed-modules:
     Baikai.Mcp.Auth
     Baikai.Mcp.Client
+    Baikai.Mcp.Content
     Baikai.Mcp.Error
     Baikai.Mcp.Internal.Binding
     Baikai.Mcp.Internal.Http
     Baikai.Mcp.Internal.Mux
     Baikai.Mcp.Internal.Sse
     Baikai.Mcp.JsonSchema
+    Baikai.Mcp.Prompt
     Baikai.Mcp.Protocol
+    Baikai.Mcp.Resource
     Baikai.Mcp.Tool
     Baikai.Mcp.Transport
     Baikai.Mcp.Transport.HttpSse
@@ -104,6 +107,7 @@ test-suite baikai-mcp-test
     McpStub
     ModernHttpSpec
     ProtocolSpec
+    ResourcePromptSpec
     ToolSpec
 
   build-depends:

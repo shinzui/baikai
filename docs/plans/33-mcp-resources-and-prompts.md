@@ -18,6 +18,11 @@ provenance:
       at: 2026-11-30T21:45:41Z
       mode: "update"
       note: "Surface interim input_required results from resource reads and prompt gets."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-11-30T23:13:56Z
+      mode: "implement"
+      note: "Implement resources, templates, prompts, projection and modern resource updates"
 ---
 
 # MCP resources and prompts
@@ -28,10 +33,10 @@ A Baikai application can list a remote server's resources, read a resource URI, 
 
 ## Progress
 
-- [ ] M1. Resource, template and prompt codecs round-trip representative modern and legacy fixtures.
-- [ ] M2. Resource listing, template pagination and text/blob reads pass through a public client.
-- [ ] M3. A named prompt with arguments returns ordered messages, with explicit projection of supported blocks.
-- [ ] Optional. Resource change subscriptions work for the selected profile.
+- [x] M1. Resource, template and prompt codecs round-trip representative modern and legacy fixtures. (2026-11-30) `ResourcePromptSpec` decodes modern results with cache hints and a handshake-era (`2025-06-18`) read and list that omit `resultType`, `ttlMs` and `cacheScope`.
+- [x] M2. Resource listing, template pagination and text/blob reads pass through a public client. (2026-11-30) Two pages follow an opaque cursor, a repeated cursor stops the listing, and templates are listed. A multi-item read keeps each item's URI, MIME type, text or decoded bytes, plus the `Mcp-Name` mirror. The suite also covers an empty existing resource, `-32602`-with-URI and `-32002` as not found, `-32602` without a URI as invalid parameters, invalid and oversized blobs, a server without resources, and a state-only read that completes uncached.
+- [x] M3. A named prompt with arguments returns ordered messages, with explicit projection of supported blocks. (2026-11-30) A four-message prompt keeps its roles and order. User and assistant text project into Baikai messages; audio and an embedded resource are observable as `Unprojectable`. A `system` role is malformed, and an unknown prompt keeps the server's `-32602`.
+- [x] Optional. Resource change subscriptions work for the selected profile. (2026-11-30) Shipped for modern connections: `withResourceUpdates` and `nextResourceEvent` deliver `notifications/resources/updated`, and release leaves no listener. A reread is an explicit call. Legacy `resources/subscribe` did not ship. `cabal test baikai-mcp`: 145 tests pass.
 
 ## Surprises & Discoveries
 
@@ -41,10 +46,11 @@ The earlier plan assumed pagination types lived in the tool plan and placed thes
 
 - **2026-06-27.** Preserve the full list of blocks in a resource read, support templates and keep resource updates optional. Expose a pure mapping to the existing Baikai content/message types where they can represent the input.
 - **2026-11-30.** Qualify the public list/read/get operations against the same era-aware connection as tools. Use a request-scoped listener for optional modern updates. The host retains control over insertion into agent context.
+- **2026-11-30 (implementation).** Treat `-32602` as "resource not found" only when its `data.uri` names the requested URI, and always treat the historical `-32002` that way. Any other `-32602` stays an invalid-parameters failure with the server's message. Move `ContentBlock` into `Baikai.Mcp.Content`, re-exported by `Baikai.Mcp.Tool`, so prompts share the block type without depending on the tool module. Represent a read item as one record with a `TextBody`/`BlobBody` body, avoiding partial fields. A malformed list entry fails the page rather than being dropped, unlike tools, which have a specified exclusion rule. Leave legacy `resources/subscribe` unshipped; modern subscriptions cover the optional milestone.
 
 ## Outcomes & Retrospective
 
-Not started. Record completed library behavior and whether the optional subscription milestone shipped.
+Completed 2026-11-30 in the unreleased `baikai-mcp` 0.1.0.0 workspace package. `Baikai.Mcp.Resource` exports `listResources`, `listAllResources`, `listResourceTemplates`, `listAllResourceTemplates`, `readResource`/`readResourceWith`, `ResourceContents`/`ResourceBody`, `ResourceError`, `withResourceUpdates` and `nextResourceEvent`. `Baikai.Mcp.Prompt` exports `listPrompts`, `listAllPrompts`, `getPrompt`, `PromptMessage`/`PromptRole` and `projectPromptMessage`. No function takes a tool descriptor or a registry. The optional subscription milestone shipped for modern connections only. No friction met the logging threshold.
 
 ## Context and Orientation
 
