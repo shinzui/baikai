@@ -21,3 +21,9 @@ The same handle runs over a newline-delimited byte stream that the caller suppli
 ## Consequences
 
 One adapter can use the same lifecycle across protocol versions. Profile-specific wire fixtures prove that a modern call can succeed without initialization and that a legacy call carries the state its server negotiated. The host can bound or deny each page, preserve an approved schema across a run and avoid replaying an uncertain tool invocation. The provider abstraction needs no MCP-specific execution policy. [Coordinating MasterPlan](../masterplans/6-mcp-support-across-the-agent-stack.md)
+
+## Delivery and the binding seam (2026-11-30)
+
+The client core reports every failure with a delivery state. `NotSent` means nothing reached the server: a hook denial, a released handle, or a connect-phase transport failure. `Answered` means the server returned an error or an HTTP failure status. `Uncertain` means the request may have been processed: a lost or unreadable reply, an early end of stream, or a timeout. An invocation owner can therefore tell a refused tool call from one with an unknown effect without parsing messages. Only `Uncertain` forbids a blind retry.
+
+Protocol policy lives in one client layer: `_meta`, routing headers, the hook, continuation, era detection and cache hints. That layer talks to an internal binding that only moves encoded messages. Request-scoped HTTP is one binding. Multiplexed channels, meaning the deprecated HTTP+SSE stream and caller-owned byte streams, share one reply router. Removing HTTP+SSE deletes one module. Adding stdio adds a reader and a writer and changes no protocol code.

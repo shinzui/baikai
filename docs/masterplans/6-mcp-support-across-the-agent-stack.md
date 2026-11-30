@@ -17,6 +17,11 @@ provenance:
       at: 2026-11-30T21:45:40Z
       mode: "update"
       note: "Verify the July 2026 baseline against the released text and add interim-result scope, HTTP cancellation, deprecation timetable and the stdio era gap."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-11-30T22:49:17Z
+      mode: "implement"
+      note: "Implement Baikai children in registry order and update registry, progress and cross-plan discoveries"
 ---
 
 # MCP support across the agent stack
@@ -51,7 +56,7 @@ Hard dependencies refer to completed whole plans unless a release is named expli
 
 | ID | Deliverable and owner | Hard prerequisites | Status |
 |----|-----------------------|--------------------|--------|
-| C1 | [Baikai remote transport and client](../plans/30-mcp-transport-and-json-rpc-client-core.md) | None | Not Started |
+| C1 | [Baikai remote transport and client](../plans/30-mcp-transport-and-json-rpc-client-core.md) | None | Complete |
 | C2 | [Baikai tool discovery and invocation](../plans/31-mcp-tool-discovery-and-invocation.md) | C1 | Not Started |
 | C3 | [Baikai static credentials and OAuth](../plans/32-mcp-authentication-headers-tokens-and-oauth.md) | C1 | Not Started |
 | C4 | [Baikai resources and prompts](../plans/33-mcp-resources-and-prompts.md) | C1 | Not Started |
@@ -83,13 +88,15 @@ For the rationale behind transport ownership, error classification and retry pol
 
 ## Progress
 
-As of 2026-11-30, eight active delivery plans are unstarted and the original C6 is cancelled. C1 is ready to pick up. The package is absent from `cabal.project` and Hackage. Baikai 0.11.0.0 and Shikumi Tools 0.4.2.2 expose no MCP client or adapter, respectively. Shikumi already has generic dynamic dispatch and rich results. The Mori registry currently resolves the project and capability handles but misses some plan handles. The registry rows were verified directly in the owning checkouts. Both the tagged MCP producer APIs and their adoption in a released consumer dependency set are outstanding. Until C9 lands, the Shikigami stdio session cannot reach a stdio server that supports only the July release (see Surprises & Discoveries). [Baikai release request](../improvement-requests/ship-the-mcp-client-tool-and-authentication-contracts.md) · [Shikumi adapter request](mori://shinzui/shikumi/okf/improvement-requests/concepts/IR-1)
+As of 2026-11-30, C1 is complete in the working tree as the unreleased `baikai-mcp` 0.1.0.0 package, registered in `cabal.project`; 74 wire and consumer tests pass. C2, C3, C4 and C8 are unblocked in this repository. C6 is cancelled. The publication gate is unchanged: Hackage still has neither `baikai-mcp` nor a Shikumi adapter, so C5, C7 and C9 wait for a tagged release of the C1/C2 tool API. The Mori registry currently resolves the project and capability handles but misses some plan handles. Until C9 lands, the Shikigami stdio session cannot reach a stdio server that supports only the July release (see Surprises & Discoveries). [Baikai release request](../improvement-requests/ship-the-mcp-client-tool-and-authentication-contracts.md) · [Shikumi adapter request](mori://shinzui/shikumi/okf/improvement-requests/concepts/IR-1)
 
 ## Surprises & Discoveries
 
 Shikigami already demonstrates a Skill calling an approved local Git tool, rejecting schema drift and rendering MCP configuration for coding agents. Its interim `McpSession` discovers and calls over stdio. These are reusable declaration, binding and dispatch tests. Remote HTTP, OAuth and use of the public Shikumi adapter still need their own proof. The later supersession decision explains why the historical child has unchecked milestones. [Shikigami kernel MasterPlan](mori://shinzui/shikigami/masterplans/22-rebuild-shikigami-as-a-kernel-where-use-cases-are-declared-not-coded) · [Declared tools capability and evidence](mori://shinzui/shikigami/okf/capabilities/concepts/CAP-35)
 
 The interim stdio session opens with `initialize` at protocol version `2025-06-18`, which makes it a legacy client. The July release's compatibility matrix says a legacy client fails against a modern-only server, and the stdio binding asks dual-era clients to probe with `server/discover` before falling back to `initialize`. Remote work in C1–C7 does not change that session, so C8 and C9 own the fix. The session already reports the server's own error text when `initialize` is rejected, and its module header says it exists so that Baikai's client can replace it. The session lives in `shikigami-core/local-host/Shikigami/Capability/Mcp/Local.hs` under `mori://shinzui/shikigami` (the artifact-level URI for source files is pending). [Stdio compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) · [Compatibility matrix](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+
+C1 routes every reply through an internal binding seam, and its multiplexed reply router (`Baikai.Mcp.Internal.Mux`) already serves the deprecated HTTP+SSE stream. C8 therefore reuses the router and the `PlanStreamProbe` connect plan instead of building its own correlation. C1 also reports each failure's delivery as `NotSent`, `Answered` or `Uncertain`. C2's uncertain-outcome rule and C5's replay policy can key on that field rather than on error kinds. [ADR 0031 amendment](../adr/0031-remote-mcp-connections-are-local-client-handles.md)
 
 ## Decision Log
 

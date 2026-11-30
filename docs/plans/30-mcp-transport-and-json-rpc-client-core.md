@@ -18,6 +18,11 @@ provenance:
       at: 2026-11-30T21:45:40Z
       mode: "update"
       note: "Preserve interim-result state, clarify HTTP cancellation and listener endings, and isolate the deprecated HTTP+SSE binding."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-11-30T22:49:07Z
+      mode: "implement"
+      note: "Implement baikai-mcp client core: modern and legacy HTTP, HTTP+SSE, hooks, bounds, continuation and subscriptions"
 ---
 
 # MCP transport and JSON-RPC client core
@@ -28,24 +33,40 @@ Build `baikai-mcp`, an optional Haskell library for applications that call remot
 
 ## Progress
 
-- [ ] M1. The package builds and its modern and legacy codecs pass wire fixtures.
-- [ ] M2. A modern HTTP fixture accepts discovery, returns JSON or SSE and verifies cancellation and version errors.
-- [ ] M3. The legacy Streamable HTTP and two-endpoint HTTP+SSE fixtures complete their own lifecycle.
-- [ ] M4. Public client, bounds, per-request hooks and error handling pass the consumer and cleanup tests.
+- [x] M1. The package builds and its modern and legacy codecs pass wire fixtures. (2026-11-30) `ProtocolSpec`: envelopes, result types, cache hints, the specification's header-encoding table, parameter mirrors, SSE framing split at every byte, and the bounded drain.
+- [x] M2. A modern HTTP fixture accepts discovery, returns JSON or SSE and verifies cancellation and version errors. (2026-11-30) `ModernHttpSpec`: the strict stub rejects `initialize` and any header that disagrees with the body. Discovery is identical over JSON and split SSE. The suite covers `-32022`, `-32021`, `-32020`, an unrelated ID, an oversized reply, early EOF, a denied send, a 401 challenge and a redirect, plus continuation. A timed-out call reached the stub once and its stream was closed.
+- [x] M3. The legacy Streamable HTTP and two-endpoint HTTP+SSE fixtures complete their own lifecycle. (2026-11-30) `LegacySpec`: `2025-11-25` with a session and `DELETE`, `2025-06-18` without one, session expiry without replay, an era-mismatch refusal, the explicit legacy profile, a ping answered through the hook, and HTTP+SSE including a refused cross-origin message endpoint.
+- [x] M4. Public client, bounds, per-request hooks and error handling pass the consumer and cleanup tests. (2026-11-30) `ClientSpec` uses only public modules: one page then a denied second page, a drain, subscriptions with an acknowledged subset, graceful, server-cancelled and dropped ends, timeout and `closeMcp` cleanup, a released handle, hook headers and redaction. `cabal test baikai-mcp`: 74 tests pass.
 
 ## Surprises & Discoveries
 
 The earlier plan fixed the client at June 2025 and used `ping` as its acceptance test. July 2026 removed both the handshake and `ping` from modern MCP. The core Baikai library now directly depends on HTTP libraries and exposes transport failure classification. The separate MCP package still gives callers an independent API and release boundary.
+
+The deprecated HTTP+SSE transport and the stdio transport both multiplex every reply over one channel. A single reply router, `Baikai.Mcp.Internal.Mux`, serves both, so C8 needs a reader and a writer but no new correlation logic. The client layer talks to an internal `Binding` record (`Baikai.Mcp.Internal.Binding`) and never to HTTP directly. `ConnectPlan` already includes `PlanStreamProbe`, the stdio probe-with-timeout rule, for C8 to use.
+
+A subscription over HTTP needs no worker thread. The open response is the subscription, and `nextSubscriptionEvent` reads it in the caller's thread. Releasing a listener only closes that response, which is why the timeout and cleanup tests can assert zero open listeners directly.
 
 ## Decision Log
 
 - **2026-06-27.** Use a separate package, plain IO, JSON-RPC 2.0 and the existing HTTP client and streaming stack. Preserve support for remote legacy servers.
 - **2026-11-30.** Continue state-only interim results inside the core so that tools, resources and prompts share one bounded loop that the host can deny per round. Leave input requests unanswered.
 - **2026-11-30.** Select the wire profile before sending an effectful request. Use modern capability discovery as the safe initial request. Keep protocol version, transport and local resource ownership separate. Provide shared pagination and credential hooks here to avoid circular child dependencies.
+- **2026-11-30 (implementation).** Report every failure with a `Delivery` of `NotSent`, `Answered` or `Uncertain`, so a caller can tell a refused tool call from one whose reply was lost. Connection-phase failures (`ConnectionFailure`, `ConnectionTimeout`, invalid URL or header, proxy) count as not sent. Every other transport failure, an early end of stream and a timeout count as uncertain. Fold host authorization and credentials into one composable `McpRequestHook`: hooks combine with `<>`, a denial stops the chain, and the hook may not set protocol-controlled headers. A denied continuation round returns the `Unfinished` outcome (`ContinuationDenied`) rather than an error, so all three ways a continuation stops share one typed result. During automatic detection, any JSON-RPC error that is not a modern code, or a 400/404/405 without one, selects the legacy handshake. A 401 or 403, a 5xx, a network failure or a malformed success never does.
 
 ## Outcomes & Retrospective
 
-Not started. Record wire transcripts with credentials removed and the public package version when shipped.
+Completed 2026-11-30 as the unreleased `baikai-mcp` 0.1.0.0 workspace package. The public modules are `Baikai.Mcp.Client`, `Baikai.Mcp.Protocol`, `Baikai.Mcp.Transport`, `Baikai.Mcp.Transport.HttpSse` and `Baikai.Mcp.Error`. The internal seams are `Internal.Binding`, `Internal.Http`, `Internal.Mux` and `Internal.Sse`. Publication waits for C2, per the MasterPlan's handoff gate. Discovery as the strict stub observed it, with nothing secret on the wire:
+
+```text
+POST /mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: server/discover
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"baikai-mcp","version":"0.1.0.0"}}}}
+```
+
+A handshake-era trace with a session runs `server/discover` (400, empty body), then `initialize`, `notifications/initialized`, `tools/list` and `DELETE`. The session header appears from the third request on. No friction met the logging threshold.
 
 ## Context and Orientation
 
