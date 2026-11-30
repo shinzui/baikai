@@ -1,5 +1,9 @@
 # Bundle Update Log
 
+## 2026-11-30
+
+* [IR-2](ship-the-mcp-client-tool-and-authentication-contracts.md) now targets modern remote MCP and names the consumer that still needs it. Its release gate remains open.
+
 ## 2026-11-23
 * **Progress**: IR-14 added the native Codex review command and reviewed app-server transport for unattended runs and scoped batch completions.
 

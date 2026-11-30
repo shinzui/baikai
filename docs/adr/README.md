@@ -44,3 +44,4 @@ bundle.
 | [0028](0028-judgments-are-a-provider-neutral-core-protocol.md) | Judgments are a provider-neutral core protocol with catalog-owned capability facts | accepted |
 | [0029](0029-typesafe-wire-validation-and-scoped-http-judgments.md) | TypeSafe owns wire checks and uses scoped HTTP with synthetic atomic streams | accepted |
 | [0030](0030-codex-completed-messages-replace-the-final-answer.md) | Codex completed messages replace the final answer | accepted |
+| [0031](0031-remote-mcp-connections-are-local-client-handles.md) | Remote MCP connections are local client handles | accepted |

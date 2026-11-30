@@ -1,0 +1,21 @@
+---
+title: Remote MCP connections are local client handles
+status: accepted
+date: 2026-11-30
+---
+
+# Remote MCP connections are local client handles
+
+## Context
+
+The July 2026 MCP release changed the meaning of opening a remote client. Modern requests carry their own version and capabilities, while earlier servers require initialization and may issue a session ID. Tool adapters need one way to call either profile. Agent hosts also need to authorize individual requests, limit discovery and account for uncertain calls. [Versioning and compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+
+## Decision
+
+The planned optional `baikai-mcp` package owns the wire contract. Its opaque client handle owns local HTTP resources, the selected protocol profile, credentials supplied by the host and bounded cleanup. The modern profile uses stateless Streamable HTTP. The legacy profile owns any negotiated wire session and the deprecated HTTP+SSE transport has its own explicitly selected binding.
+
+Expose individual discovery pages, native tool identities, schemas and rich results. Give the host a check before every network request and a way to abort outstanding work. Discovery describes what a server offers. The host decides which descriptors a particular agent may see and invoke. A failed HTTP response stream can leave a remote action executed with no observable result. The client reports that uncertainty to the owner of the attempt. [Baikai responsibility boundary](0005-what-baikai-deliberately-does-not-do.md)
+
+## Consequences
+
+One adapter can use the same lifecycle across protocol versions. Profile-specific wire fixtures prove that a modern call can succeed without initialization and that a legacy call carries the state its server negotiated. The host can bound or deny each page, preserve an approved schema across a run and avoid replaying an uncertain tool invocation. The provider abstraction needs no MCP-specific execution policy. [Coordinating MasterPlan](../masterplans/6-mcp-support-across-the-agent-stack.md)
