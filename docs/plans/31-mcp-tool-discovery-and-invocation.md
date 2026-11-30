@@ -13,6 +13,11 @@ provenance:
       at: 2026-11-30T21:39:03Z
       mode: "update"
       note: "Align discovery, routing metadata, rich results and schema validation with MCP 2026-07-28."
+    - model: "claude-fable-5-2"
+      harness: "claude-code"
+      at: 2026-11-30T21:45:40Z
+      mode: "update"
+      note: "Report a header-mismatch rejection as descriptor drift without automatic relist and retry."
 ---
 
 # MCP tool discovery and invocation
@@ -51,7 +56,7 @@ Create `baikai-mcp/src/Baikai/Mcp/Tool.hs` and expose it in `baikai-mcp.cabal` i
 
 **M2.** Implement `listToolsPage` over C1's single `tools/list` request. Implement `listTools` by draining C1 pages, preserving order and opaque cursors. Keep modern `ttlMs` and `cacheScope` on each page. Read fresh by default. Enforce host-supplied page/item/byte/time ceilings across the complete operation and reject a repeated cursor. The host's per-send check runs before page one and every continuation. A denied second page leaves exactly one request at the fixture.
 
-**M3.** Implement `callTool` against the bound `McpTool` and JSON arguments. On modern HTTP use its exact native name for both body and `Mcp-Name`. Extract checked parameter mirrors from the same arguments using C1's header encoder. Omit a mirror for null or absent arguments. Return ordered text, image, audio, embedded resource, resource link and opaque extension blocks, optional structured JSON (including present null), and the `isError` flag. Validate successful structured results against a declared output schema with bounded JSON Schema 2020-12 evaluation, local reference resolution and explicit failure for unsatisfied or unsupported contracts. Never fetch external schemas on discovery or invocation. Do not impose an output schema on a tool-reported execution error. Preserve JSON-RPC codes separately from model-visible errors and from C1's unsupported multi-round-trip result. An explicit projection to a Baikai tool result needs the original model tool-call ID and must account for blocks it cannot represent. The Shikumi adapter consumes the full result before projection.
+**M3.** Implement `callTool` against the bound `McpTool` and JSON arguments. On modern HTTP use its exact native name for both body and `Mcp-Name`. Extract checked parameter mirrors from the same arguments using C1's header encoder. Omit a mirror for null or absent arguments. Return ordered text, image, audio, embedded resource, resource link and opaque extension blocks, optional structured JSON (including present null), and the `isError` flag. Validate successful structured results against a declared output schema with bounded JSON Schema 2020-12 evaluation, local reference resolution and explicit failure for unsatisfied or unsupported contracts. Never fetch external schemas on discovery or invocation. Do not impose an output schema on a tool-reported execution error. Preserve JSON-RPC codes separately from model-visible errors and from C1's unsupported multi-round-trip result. Let C1 continue a state-only interim result, repeating the bound descriptor's name, arguments and parameter mirrors on every round. A continuation follows a definitive unfinished answer from the server, so it is distinct from replaying a call whose outcome is unknown, which stays forbidden. A `-32020` header-mismatch rejection means the server refused the call before running it, usually because the tool's schema changed. The specification suggests listing tools again and retrying. Return a typed descriptor-drift error instead and let the host decide, so a bound descriptor is never replaced during a call. An explicit projection to a Baikai tool result needs the original model tool-call ID and must account for blocks it cannot represent. The Shikumi adapter consumes the full result before projection.
 
 **M4.** Offer a bracketed list-change hook on C1's modern `subscriptions/listen` stream with `toolsListChanged`. Receive `notifications/tools/list_changed` after acknowledgment and let the owner decide when to obtain a fresh list. Expose explicit rediscovery for servers without notifications. Keep legacy event handling in its selected profile. Verify a notification never silently changes a running session's schema. [Subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions)
 
@@ -66,7 +71,7 @@ nix develop --command cabal test baikai-mcp --test-show-details=direct
 
 ## Validation and Acceptance
 
-Use C1's loopback stub to serve an advertised tool across two pages and capture the subsequent call. Assert original name/arguments, encoded Unicode header, omitted null mirror and rejection of duplicate mirror names. Exercise a cyclic cursor, second-page denial, malformed response, composed output-schema violation, structured-only array and null, mixed content, `isError: true`, interim result and dropped response. The dropped call reaches the server exactly once. Test a supported legacy profile with its own response shapes. The handoff is a passing public-library client using the real released types.
+Use C1's loopback stub to serve an advertised tool across two pages and capture the subsequent call. Assert original name/arguments, encoded Unicode header, omitted null mirror and rejection of duplicate mirror names. Exercise a cyclic cursor, second-page denial, malformed response, composed output-schema violation, structured-only array and null, mixed content, `isError: true`, a state-only interim result that completes on its second round, an interim result with input requests and dropped response. The dropped call reaches the server exactly once. Test a supported legacy profile with its own response shapes. The handoff is a passing public-library client using the real released types.
 
 ## Idempotence and Recovery
 

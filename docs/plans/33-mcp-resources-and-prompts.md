@@ -13,6 +13,11 @@ provenance:
       at: 2026-11-30T21:39:03Z
       mode: "update"
       note: "Align resource and prompt methods, pagination, cache directives and optional updates with the modern profile."
+    - model: "claude-fable-5-2"
+      harness: "claude-code"
+      at: 2026-11-30T21:45:41Z
+      mode: "update"
+      note: "Surface interim input_required results from resource reads and prompt gets."
 ---
 
 # MCP resources and prompts
@@ -47,7 +52,7 @@ Create `baikai-mcp/src/Baikai/Mcp/Resource.hs` and `baikai-mcp/src/Baikai/Mcp/Pr
 
 ## Plan of Work
 
-**M1 — Decode fixtures.** Represent URI, name, optional metadata and URI template without assuming a file path. Preserve each read item's own URI, MIME type and text or base64-decoded blob, including multiple items in one result. Preserve prompt descriptions, argument requirements, role and content block order, including audio, images, resource links and embedded resources when provided. Retain unsupported content for the caller. Enforce limits before unbounded decoding. Decode modern `resultType` through C1 and validate `ttlMs` and `cacheScope` on cacheable results. Earlier profiles can omit those fields.
+**M1 — Decode fixtures.** Represent URI, name, optional metadata and URI template without assuming a file path. Preserve each read item's own URI, MIME type and text or base64-decoded blob, including multiple items in one result. Preserve prompt descriptions, argument requirements, role and content block order, including audio, images, resource links and embedded resources when provided. Retain unsupported content for the caller. Enforce limits before unbounded decoding. Decode modern `resultType` through C1 and validate `ttlMs` and `cacheScope` on cacheable results. Earlier profiles can omit those fields. A modern `resources/read` or `prompts/get` may return an interim `input_required` result. C1 continues a state-only result within the host's round limit and returns its typed outcome for one that carries input requests. Expect no cache metadata on an interim result, and mark a result reached through a continuation as not cacheable. [Multi round-trip requests](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr)
 
 **M2 — Resources.** Deliver `listResources`, `listResourceTemplates`, `listAllResources` and `readResource` on `McpConnection`. Use `resources/list`, `resources/templates/list` and `resources/read`. Expose the page boundary and use C1's guarded drain for all-page helpers. For a modern read C1 must mirror the URI into `Mcp-Name` with correct HTTP encoding. Handle missing resources reported with modern `-32602` and accept historical `-32002`. Preserve error details that distinguish other invalid parameters. A resource link is data to return to the application. Fetching its URI requires a separate decision. Test multi-block content, an empty existing resource, a missing resource, invalid base64 and a server without the capability.
 

@@ -14,7 +14,9 @@ The July 2026 MCP release changed the meaning of opening a remote client. Modern
 
 The planned optional `baikai-mcp` package owns the wire contract. Its opaque client handle owns local HTTP resources, the selected protocol profile, credentials supplied by the host and bounded cleanup. The modern profile uses stateless Streamable HTTP. The legacy profile owns any negotiated wire session and the deprecated HTTP+SSE transport has its own explicitly selected binding.
 
-Expose individual discovery pages, native tool identities, schemas and rich results. Give the host a check before every network request and a way to abort outstanding work. Discovery describes what a server offers. The host decides which descriptors a particular agent may see and invoke. A failed HTTP response stream can leave a remote action executed with no observable result. The client reports that uncertainty to the owner of the attempt. [Baikai responsibility boundary](0005-what-baikai-deliberately-does-not-do.md)
+Expose individual discovery pages, native tool identities, schemas and rich results. Give the host a check before every network request and a way to abort outstanding work. Discovery describes what a server offers. The host decides which descriptors a particular agent may see and invoke. A failed HTTP response stream can leave a remote action executed with no observable result. The client reports that uncertainty to the owner of the attempt. A server can also answer that a request is unfinished and hand back opaque state. The client continues such a request itself, under a host-set round limit and the same per-request check, and returns to the host any request for input it has no capability to answer.
+
+The same handle runs over a newline-delimited byte stream that the caller supplies, which covers local stdio servers. The caller starts and stops the process behind the stream. The package launches nothing. [Baikai responsibility boundary](0005-what-baikai-deliberately-does-not-do.md)
 
 ## Consequences
 
