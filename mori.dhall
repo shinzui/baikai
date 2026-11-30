@@ -95,6 +95,15 @@ in  Schema.Project::{
           ]
         }
       , Schema.Package::{
+        , name = "baikai-mcp"
+        , type = Schema.PackageType.Library
+        , language = Schema.Language.Haskell
+        , path = Some "baikai-mcp"
+        , description = Some
+            "Bounded Model Context Protocol client: remote HTTP, caller-owned stdio streams, tools, resources, prompts and credentials"
+        , dependencies = [ Schema.Dependency.ByName "shinzui/baikai:baikai" ]
+        }
+      , Schema.Package::{
         , name = "baikai-smoke"
         , type = Schema.PackageType.Other "TestSuite"
         , language = Schema.Language.Haskell
@@ -128,6 +137,14 @@ in  Schema.Project::{
         , audience = Schema.DocAudience.User
         , description = Some "TypeSafe closed-set judgments and structured answer evidence"
         , location = Schema.DocLocation.LocalFile "docs/user/typesafe-judgments.md"
+        }
+      , Schema.DocRef::{
+        , key = "mcp-client"
+        , kind = Schema.DocKind.Guide
+        , audience = Schema.DocAudience.User
+        , description = Some
+            "Connect to MCP servers, call approved tools, read resources and prompts, and supply credentials"
+        , location = Schema.DocLocation.LocalFile "docs/user/mcp-client.md"
         }
       , Schema.DocRef::{
         , key = "getting-started"

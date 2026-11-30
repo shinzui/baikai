@@ -1,5 +1,9 @@
 # Bundle Update Log
 
+## 2026-11-30
+
+* **Update**: Add [MCP Client](mcp-client.md), covering connection profiles, the request hook and delivery states, tools, resources, prompts, static and OAuth credentials, and the security and redaction guarantees of the unreleased `baikai-mcp` package.
+
 ## 2026-11-23
 
 * **Release**: [CLI Providers](cli-providers.md) and

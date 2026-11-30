@@ -11,6 +11,7 @@ okf_version: "0.2"
 - [CLI Providers](cli-providers.md) - Configure and use Claude and Codex batch subprocess providers.
 - [Interactive Launches](interactive-launches.md) - Launch Claude Code or Codex interactive sessions with explicit safety settings.
 - [Kit Packages](kit.md) - Integrate the shared kit installer lifecycle for agent skills and subagents.
+- [MCP Client](mcp-client.md) - Connect to MCP servers, call approved tools, read resources and prompts, and supply credentials.
 - [Prompt Caching](prompt-caching.md) - Configure cache retention and inspect cache token and cost accounting.
 - [Tools](tools.md) - Define tools and implement blocking and streaming tool-call round trips.
 
