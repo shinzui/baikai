@@ -18,6 +18,11 @@ provenance:
       at: 2026-11-30T21:45:40Z
       mode: "update"
       note: "Report a header-mismatch rejection as descriptor drift without automatic relist and retry."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-11-30T23:00:07Z
+      mode: "implement"
+      note: "Implement Baikai.Mcp.Tool and the bounded 2020-12 validator with wire tests"
 ---
 
 # MCP tool discovery and invocation
@@ -28,23 +33,28 @@ A Baikai application can discover tools, present their schemas to a model, and s
 
 ## Progress
 
-- [ ] M1. Decode tool descriptors and preserve their schemas through model-tool projection.
-- [ ] M2. Single-page and all-page discovery pass pagination, limits and revocation tests.
-- [ ] M3. Descriptor-bound invocation preserves arguments, header mirrors, content and errors.
-- [ ] M4. An opted-in change notification can trigger explicit rediscovery between runs.
+- [x] M1. Decode tool descriptors and preserve their schemas through model-tool projection. (2026-11-30) `ToolSpec` descriptors: a `$defs`/`$ref`/`anyOf` input schema reaches `toBaikaiTool` byte-identical. Nested and Unicode mirrors are found. Mirrors on a number, under `items`, inside `anyOf` or on the root, duplicates differing only in case, and invalid tokens each reject only their tool.
+- [x] M2. Single-page and all-page discovery pass pagination, limits and revocation tests. (2026-11-30) Two pages are drained in order, with excluded siblings reported. Page cache hints and cursors are preserved. A denied second page leaves one `tools/list` at the stub. A cyclic cursor stops the drain, and a malformed list is an error.
+- [x] M3. Descriptor-bound invocation preserves arguments, header mirrors, content and errors. (2026-11-30) The suite checks the native name and arguments, Base64-encoded and nested mirrors, an omitted null mirror and an unmirrorable argument refused before sending. A `-32020` rejection becomes descriptor drift with no relist. A state-only round completes with identical mirrors, input requests are returned unanswered, and a dropped reply reaches the stub once. Results cover a composed output-schema violation, structured-only array and present null, mixed content with projection loss reported, `isError` exempt from the output contract, and a handshake-era server. `JsonSchemaSpec` has 12 bounded-validator cases.
+- [x] M4. An opted-in change notification can trigger explicit rediscovery between runs. (2026-11-30) `withToolListChanges` and `nextToolListChange` report `ToolListChanged`; the stub saw no extra `tools/list`, and the bound call kept its descriptor. `cabal test baikai-mcp`: 108 tests pass.
 
 ## Surprises & Discoveries
 
 The core model-facing constructor is `mkTool`. Its `parameters` field accepts raw JSON Schema. The released MCP dialect permits composition and local references, and structured results can even be JSON null. A required-keys check and a decoder that collapses null into absence both lose information. [Tool specification](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
 
+No released Haskell library validates 2020-12 within bounds and fails closed. The only candidate, `jsonschema` 0.3.0.1, short-circuits `$ref` as draft-07 did, uses POSIX `pattern` semantics and ignores keywords it does not implement. Its license is also stated inconsistently. The package therefore carries `Baikai.Mcp.JsonSchema`, a fuel-bounded evaluator with a three-valued verdict. [ADR 0032](../adr/0032-mcp-output-contracts-use-a-bounded-in-package-validator.md)
+
+Baikai's `ToolResult` represents only text and images. Projection therefore returns the blocks it could not carry alongside the result, and it renders structured-only output as one JSON text block.
+
 ## Decision Log
 
 - **2026-06-27.** Keep wire-native names and ordered content blocks. Return `isError` to the model on a completed tool failure. The downstream adapter owns registry names.
 - **2026-11-30.** Bind invocation to the discovered descriptor so output validation and parameter-header mirroring use the same schema that was approved for dispatch. Expose page-level discovery for hosts that authorize each request. C1 owns the common page and transport operations.
+- **2026-11-30 (implementation).** `callTool` returns `McpToolError` with six cases: request failure (its `Delivery` says whether the tool ran), descriptor drift, unmirrorable arguments, output violation, unverifiable output and malformed result. The last three that follow execution keep the result. A declared output schema with no structured content counts as unverifiable rather than conforming. Mirrors are validated and sent only on modern Streamable HTTP. Other bindings ignore `x-mcp-header`, as the specification allows. A descriptor that fails to decode is excluded and reported, like one with an invalid mirror, instead of failing the page.
 
 ## Outcomes & Retrospective
 
-Implementation awaits C1. Record the exported handoff and test evidence here when complete.
+Completed 2026-11-30 in the unreleased `baikai-mcp` 0.1.0.0 workspace package. The exported handoff in `Baikai.Mcp.Tool` is `McpTool`, `HeaderMirror`, `RejectedTool`, `decodeTool`, `toBaikaiTool`, `listToolsPage`, `listTools`, `McpToolCall`/`mcpToolCall`, `callTool`/`callToolWith`, `McpToolResult` with `ContentBlock`, `StructuredContent` and `OutputCheck`, `McpToolError`, `projectToolResult`/`toolResultMessageFor`, and `withToolListChanges`/`nextToolListChange`. `Baikai.Mcp.JsonSchema` exports `validateJson`. The suite passes with only public modules. Release qualification from a package archive and the Hackage upload remain the MasterPlan's publication gate before C5. No friction met the logging threshold.
 
 ## Context and Orientation
 

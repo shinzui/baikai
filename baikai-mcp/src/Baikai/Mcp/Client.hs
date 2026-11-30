@@ -44,6 +44,7 @@ module Baikai.Mcp.Client
     connectionEra,
     connectionServerName,
     connectionBindingShape,
+    BindingShape (..),
     connectionOpenListeners,
 
     -- * Requests

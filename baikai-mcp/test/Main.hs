@@ -1,10 +1,12 @@
 module Main (main) where
 
 import ClientSpec qualified
+import JsonSchemaSpec qualified
 import LegacySpec qualified
 import ModernHttpSpec qualified
 import ProtocolSpec qualified
 import Test.Tasty (defaultMain, testGroup)
+import ToolSpec qualified
 
 main :: IO ()
 main =
@@ -14,5 +16,7 @@ main =
       [ ProtocolSpec.tests,
         ModernHttpSpec.tests,
         LegacySpec.tests,
-        ClientSpec.tests
+        ClientSpec.tests,
+        JsonSchemaSpec.tests,
+        ToolSpec.tests
       ]

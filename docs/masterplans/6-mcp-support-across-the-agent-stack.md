@@ -57,7 +57,7 @@ Hard dependencies refer to completed whole plans unless a release is named expli
 | ID | Deliverable and owner | Hard prerequisites | Status |
 |----|-----------------------|--------------------|--------|
 | C1 | [Baikai remote transport and client](../plans/30-mcp-transport-and-json-rpc-client-core.md) | None | Complete |
-| C2 | [Baikai tool discovery and invocation](../plans/31-mcp-tool-discovery-and-invocation.md) | C1 | Not Started |
+| C2 | [Baikai tool discovery and invocation](../plans/31-mcp-tool-discovery-and-invocation.md) | C1 | Complete |
 | C3 | [Baikai static credentials and OAuth](../plans/32-mcp-authentication-headers-tokens-and-oauth.md) | C1 | Not Started |
 | C4 | [Baikai resources and prompts](../plans/33-mcp-resources-and-prompts.md) | C1 | Not Started |
 | C5 | [Shikumi MCP tool adapter](mori://shinzui/shikumi/plans/30-mcp-to-tool-adapter-surfacing-mcp-tools-into-the-registry) | Released C1 and C2 APIs, [Shikumi rich tool output](mori://shinzui/shikumi/plans/54-add-structured-resumable-react-history) (delivered) | Not Started |
@@ -88,7 +88,7 @@ For the rationale behind transport ownership, error classification and retry pol
 
 ## Progress
 
-As of 2026-11-30, C1 is complete in the working tree as the unreleased `baikai-mcp` 0.1.0.0 package, registered in `cabal.project`; 74 wire and consumer tests pass. C2, C3, C4 and C8 are unblocked in this repository. C6 is cancelled. The publication gate is unchanged: Hackage still has neither `baikai-mcp` nor a Shikumi adapter, so C5, C7 and C9 wait for a tagged release of the C1/C2 tool API. The Mori registry currently resolves the project and capability handles but misses some plan handles. Until C9 lands, the Shikigami stdio session cannot reach a stdio server that supports only the July release (see Surprises & Discoveries). [Baikai release request](../improvement-requests/ship-the-mcp-client-tool-and-authentication-contracts.md) · [Shikumi adapter request](mori://shinzui/shikumi/okf/improvement-requests/concepts/IR-1)
+As of 2026-11-30, C1 and C2 are complete in the working tree as the unreleased `baikai-mcp` 0.1.0.0 package, registered in `cabal.project`; 108 wire, validator and consumer tests pass. C3, C4 and C8 are unblocked in this repository. The tool API is ready for release qualification, the first half of the C5 handoff gate. C6 is cancelled. The publication gate is unchanged: Hackage still has neither `baikai-mcp` nor a Shikumi adapter, so C5, C7 and C9 wait for a tagged release of the C1/C2 tool API. The Mori registry currently resolves the project and capability handles but misses some plan handles. Until C9 lands, the Shikigami stdio session cannot reach a stdio server that supports only the July release (see Surprises & Discoveries). [Baikai release request](../improvement-requests/ship-the-mcp-client-tool-and-authentication-contracts.md) · [Shikumi adapter request](mori://shinzui/shikumi/okf/improvement-requests/concepts/IR-1)
 
 ## Surprises & Discoveries
 

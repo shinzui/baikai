@@ -45,3 +45,4 @@ bundle.
 | [0029](0029-typesafe-wire-validation-and-scoped-http-judgments.md) | TypeSafe owns wire checks and uses scoped HTTP with synthetic atomic streams | accepted |
 | [0030](0030-codex-completed-messages-replace-the-final-answer.md) | Codex completed messages replace the final answer | accepted |
 | [0031](0031-remote-mcp-connections-are-local-client-handles.md) | Remote MCP connections are local client handles | accepted |
+| [0032](0032-mcp-output-contracts-use-a-bounded-in-package-validator.md) | MCP output contracts use a bounded in-package validator | accepted |
