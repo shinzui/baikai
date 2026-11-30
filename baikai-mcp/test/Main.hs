@@ -7,6 +7,7 @@ import LegacySpec qualified
 import ModernHttpSpec qualified
 import ProtocolSpec qualified
 import ResourcePromptSpec qualified
+import StreamSpec qualified
 import Test.Tasty (defaultMain, testGroup)
 import ToolSpec qualified
 
@@ -22,5 +23,6 @@ main =
         JsonSchemaSpec.tests,
         ToolSpec.tests,
         AuthSpec.tests,
-        ResourcePromptSpec.tests
+        ResourcePromptSpec.tests,
+        StreamSpec.tests
       ]

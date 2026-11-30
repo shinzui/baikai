@@ -11,6 +11,12 @@ provenance:
     model: "claude-fable-5-2"
     harness: "claude-code"
     at: 2026-11-30T22:12:18Z
+  revisions:
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-11-30T23:19:40Z
+      mode: "implement"
+      note: "Implement the caller-owned stream transport with era probing, cancellation and subscription routing"
 ---
 
 # MCP stream transport for caller-owned stdio servers
@@ -21,9 +27,9 @@ An application that starts a local Model Context Protocol (MCP) server itself ca
 
 ## Progress
 
-- [ ] M1. Newline-delimited framing and request correlation pass over an in-memory stream pair.
-- [ ] M2. The same caller code reaches a modern-only and a handshake-only scripted server.
-- [ ] M3. Cancellation, subscriptions, limits and release pass public consumer tests, including a tool call through `Baikai.Mcp.Tool`.
+- [x] M1. Newline-delimited framing and request correlation pass over an in-memory stream pair. (2026-11-30) `StreamSpec`: one compact line per message, with an argument containing a newline escaped. Two concurrent calls answered in reverse order each get their own reply.
+- [x] M2. The same caller code reaches a modern-only and a handshake-only scripted server. (2026-11-30) The same `exercise` (two-page `listTools` plus an echo `callTool`) passes against both servers. The modern server saw `server/discover, tools/list, tools/list, tools/call`; the legacy server saw `server/discover, initialize, notifications/initialized, tools/list, tools/list, tools/call`, and its ping was answered with `{}`. A silent probe falls back after the timeout, sending `notifications/cancelled` for the probe, and `-32022` does not fall back. The legacy-only profile skips the probe; modern-only refuses a legacy server.
+- [x] M3. Cancellation, subscriptions, limits and release pass public consumer tests, including a tool call through `Baikai.Mcp.Tool`. (2026-11-30) A timed-out call is cancelled exactly once and its late reply is dropped. Two concurrent subscriptions are demultiplexed by subscription ID, and each release sends its cancellation. A state-only continuation works. An oversized line and a non-JSON line fail the channel with bounded errors. End of input during a tool call is `Uncertain`, and a denied send writes nothing. After release, zero reads are in flight and the caller's close action ran. `handleStream` works over OS pipes and closing it ends the server's input. `cabal test baikai-mcp`: 160 tests pass.
 
 ## Surprises & Discoveries
 
@@ -31,14 +37,17 @@ The July 2026 stdio binding says its wire format works unchanged over any reliab
 
 Shikigami's hand-written stdio session opens with `initialize` at `2025-06-18` and is documented as a placeholder for this client. A server that supports only the July release rejects it. [Consumer plan](mori://shinzui/shikigami/plans/143-replace-the-interim-stdio-mcp-session-with-the-baikai-client)
 
+C1 had already built what this transport needed: the reply router (`Baikai.Mcp.Internal.Mux`, shared with HTTP+SSE) and the `PlanStreamProbe` connect plan. This plan added only a line reader, a serialized writer and cancellation by notification. Giving `McpStreamConfig` the same field names as `McpServerConfig` made consumers' record updates ambiguous under `DuplicateRecordFields`, so its fields carry a `stream` prefix.
+
 ## Decision Log
 
 - **2026-11-30.** Deliver the stream transport as its own plan instead of a milestone of the client core. The remote tool path depends on the whole client core, and a stdio milestone there would delay it.
 - **2026-11-30.** Accept streams from the caller and launch nothing. Starting, sandboxing and stopping a server process are host decisions. The client does not restart a server that exits. [Baikai's responsibility boundary](../adr/0005-what-baikai-deliberately-does-not-do.md)
+- **2026-11-30 (implementation).** Take a separate `McpStreamConfig` with a `StreamProfile` (`StreamDetect`, `StreamModernOnly`, `StreamLegacyOnly`) instead of reusing the HTTP profile, whose HTTP+SSE case has no meaning on a stream. Fail the whole channel on the first unreadable or oversized line rather than skipping it, because a line boundary can no longer be trusted. Strip a trailing CR and ignore blank lines.
 
 ## Outcomes & Retrospective
 
-Not started. Record the exported API, the two era transcripts and the released package version when shipped.
+Completed 2026-11-30 in the unreleased `baikai-mcp` 0.1.0.0 workspace package. `Baikai.Mcp.Transport.Stream` exports `McpStream` and `handleStream`; `Baikai.Mcp.Client` exports `McpStreamConfig`, `mcpStreamConfig`, `StreamProfile`, `connectMcpStream` and `withMcpStream`, which return the same `McpConnection` as HTTP. The two era transcripts are recorded under M2. C9 needs this in a tagged release. No friction met the logging threshold.
 
 ## Context and Orientation
 

@@ -63,7 +63,7 @@ Hard dependencies refer to completed whole plans unless a release is named expli
 | C5 | [Shikumi MCP tool adapter](mori://shinzui/shikumi/plans/30-mcp-to-tool-adapter-surfacing-mcp-tools-into-the-registry) | Released C1 and C2 APIs, [Shikumi rich tool output](mori://shinzui/shikumi/plans/54-add-structured-resumable-react-history) (delivered) | Not Started |
 | C6 | [Original Shikigami declaration and runner plan](mori://shinzui/shikigami/plans/12-per-agent-mcp-server-declaration-in-agent-dhall) | Superseded by [declared tools](mori://shinzui/shikigami/plans/128-let-agents-declare-cli-tools-and-mcp-servers-with-authority-attached-to-the-declaration) | Cancelled |
 | C7 | [Shikigami remote declared-tool provider](mori://shinzui/shikigami/plans/142-run-approved-remote-mcp-tools-through-the-existing-declared-tool-provider) | Released C1–C3 and C5, existing declared tools | Not Started |
-| C8 | [Baikai stream transport for caller-owned stdio servers](../plans/106-mcp-stream-transport-for-caller-owned-stdio-servers.md) | C1, C2 | Not Started |
+| C8 | [Baikai stream transport for caller-owned stdio servers](../plans/106-mcp-stream-transport-for-caller-owned-stdio-servers.md) | C1, C2 | Complete |
 | C9 | [Shikigami stdio provider on the Baikai client](mori://shinzui/shikigami/plans/143-replace-the-interim-stdio-mcp-session-with-the-baikai-client) | Released C8, C7 | Not Started |
 
 ## Dependency Graph
@@ -88,7 +88,7 @@ For the rationale behind transport ownership, error classification and retry pol
 
 ## Progress
 
-As of 2026-11-30, C1–C4 are complete in the working tree as the unreleased `baikai-mcp` 0.1.0.0 package, registered in `cabal.project`; 145 wire, validator, authentication, resource and consumer tests pass. C8 is unblocked in this repository. The tool and authentication APIs are ready for release qualification, the first half of the C5 and C7 handoff gates. C6 is cancelled. The publication gate is unchanged: Hackage still has neither `baikai-mcp` nor a Shikumi adapter, so C5, C7 and C9 wait for a tagged release of the C1/C2 tool API. The Mori registry currently resolves the project and capability handles but misses some plan handles. Until C9 lands, the Shikigami stdio session cannot reach a stdio server that supports only the July release (see Surprises & Discoveries). [Baikai release request](../improvement-requests/ship-the-mcp-client-tool-and-authentication-contracts.md) · [Shikumi adapter request](mori://shinzui/shikumi/okf/improvement-requests/concepts/IR-1)
+As of 2026-11-30, every Baikai child (C1–C4 and C8) is complete in the working tree as the unreleased `baikai-mcp` 0.1.0.0 package, registered in `cabal.project`. Its 160 wire, validator, authentication, resource, stream and consumer tests pass. The tool and authentication APIs are ready for release qualification, the first half of the C5 and C7 handoff gates. C6 is cancelled. The publication gate is unchanged: Hackage still has neither `baikai-mcp` nor a Shikumi adapter, so C5, C7 and C9 wait for a tagged release of the C1/C2 tool API. The Mori registry currently resolves the project and capability handles but misses some plan handles. Until C9 lands, the Shikigami stdio session cannot reach a stdio server that supports only the July release (see Surprises & Discoveries). [Baikai release request](../improvement-requests/ship-the-mcp-client-tool-and-authentication-contracts.md) · [Shikumi adapter request](mori://shinzui/shikumi/okf/improvement-requests/concepts/IR-1)
 
 ## Surprises & Discoveries
 

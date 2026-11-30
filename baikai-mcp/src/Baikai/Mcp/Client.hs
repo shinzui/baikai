@@ -73,6 +73,13 @@ module Baikai.Mcp.Client
     -- * Errors
     module Baikai.Mcp.Error,
 
+    -- * Caller-owned streams (stdio)
+    McpStreamConfig (..),
+    mcpStreamConfig,
+    StreamProfile (..),
+    connectMcpStream,
+    withMcpStream,
+
     -- * Internal construction (for transports in this package)
     connectWithBinding,
     ConnectPlan (..),
@@ -85,6 +92,7 @@ import Baikai.Mcp.Internal.Http (HttpEndpoint, parseEndpoint, rethrowAsync)
 import Baikai.Mcp.Protocol
 import Baikai.Mcp.Transport
 import Baikai.Mcp.Transport.HttpSse (openHttpSseBinding)
+import Baikai.Mcp.Transport.Stream (McpStream, streamBinding)
 import Control.Exception (SomeException, bracket, mask, onException, try)
 import Control.Monad (forM_, unless, void)
 import Data.Aeson (Value (..), toJSON)
@@ -341,6 +349,70 @@ connectHttpSse mgr cfg ep = do
       case opened of
         Left e -> pure (Left e)
         Right b -> connectWithBinding cfg b (PlanHandshake (httpSseVersions <> legacyStreamableVersions))
+
+-- | How a stream connection chooses its era.
+data StreamProfile
+  = -- | Probe with @server/discover@ and fall back to @initialize@ on any
+    -- non-modern error or silence within 'probeTimeout'.
+    StreamDetect
+  | -- | Modern revisions only; never send @initialize@.
+    StreamModernOnly
+  | -- | A known handshake-era server; skip the probe.
+    StreamLegacyOnly
+  deriving stock (Eq, Show, Generic)
+
+-- | Configuration for a connection over a caller-owned stream. A stdio
+-- server takes its credentials from its environment, so the hook here
+-- authorizes sends but its headers are ignored.
+data McpStreamConfig = McpStreamConfig
+  { -- | A non-secret identity for the server, shown to the request hook.
+    streamName :: !Text,
+    streamProfile :: !StreamProfile,
+    -- | How long the probe waits before treating silence as legacy.
+    probeTimeout :: !NominalDiffTime,
+    streamLimits :: !McpLimits,
+    streamRequestHook :: !McpRequestHook,
+    streamClientInfo :: !(Maybe Implementation)
+  }
+
+mcpStreamConfig :: Text -> McpStreamConfig
+mcpStreamConfig nm =
+  McpStreamConfig
+    { streamName = nm,
+      streamProfile = StreamDetect,
+      probeTimeout = 5,
+      streamLimits = defaultMcpLimits,
+      streamRequestHook = mempty,
+      streamClientInfo = Just defaultClientInfo
+    }
+
+-- | Open a connection over a stream the caller owns. The caller keeps the
+-- process; releasing the connection runs the stream's close action.
+connectMcpStream :: McpStreamConfig -> McpStream -> IO (Either McpError McpConnection)
+connectMcpStream sc s = do
+  let label = "stream:" <> sc.streamName
+      cfg =
+        McpServerConfig
+          { serverName = sc.streamName,
+            endpoint = label,
+            profile = McpAuto,
+            limits = sc.streamLimits,
+            requestHook = sc.streamRequestHook,
+            clientInfo = sc.streamClientInfo
+          }
+      plan = case sc.streamProfile of
+        StreamDetect -> PlanStreamProbe sc.probeTimeout legacyStreamableVersions
+        StreamModernOnly -> PlanModernOnly
+        StreamLegacyOnly -> PlanHandshake legacyStreamableVersions
+  b <- streamBinding label (wireLimits sc.streamLimits) s
+  connectWithBinding cfg b plan
+
+-- | Open, run and always release.
+withMcpStream :: McpStreamConfig -> McpStream -> (McpConnection -> IO a) -> IO (Either McpError a)
+withMcpStream sc s k =
+  bracket (connectMcpStream sc s) (either (const (pure ())) closeMcp) $ \case
+    Left e -> pure (Left e)
+    Right c -> Right <$> k c
 
 -- | What opening a connection does on its binding.
 data ConnectPlan
