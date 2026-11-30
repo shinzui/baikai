@@ -18,6 +18,11 @@ provenance:
       at: 2026-11-30T21:45:40Z
       mode: "update"
       note: "Apply issuer validation to error responses and note the pending Client ID Metadata Document draft change."
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-11-30T23:09:30Z
+      mode: "implement"
+      note: "Implement static credential hooks and delegated OAuth with PKCE, RFC 9207 validation and serialized refresh"
 ---
 
 # MCP authentication with headers, bearer tokens and OAuth
@@ -28,22 +33,27 @@ An operator can connect a Baikai MCP client to a protected HTTP endpoint with a 
 
 ## Progress
 
-- [ ] M1. A scoped static bearer token and custom header reference work without exposing their values.
-- [ ] M2. The discovery, registration and authorization-code fixtures reach the intended protected resource.
-- [ ] M3. Rotation, refresh, consent failure, cancellation and redaction tests pass with a pluggable store.
+- [x] M1. A scoped static bearer token and custom header reference work without exposing their values. (2026-11-30) `AuthSpec` static: anonymous access gets 401, bearer and `X-Api-Key` references are accepted and re-resolved per send (rotation), and another origin is denied. Reserved, invalid and duplicate header names and embedded endpoint credentials are configuration errors. A CRLF value is refused, and a send cancelled while resolving transmits nothing.
+- [x] M2. The discovery, registration and authorization-code fixtures reach the intended protected resource. (2026-11-30) The suite scripts a protected MCP server and a separate authorization server. It covers challenge and well-known discovery of resource metadata, exact-issuer metadata validation and PKCE S256 enforcement. Pre-registered, CIMD and dynamic (`application_type: native`) registration all work. The authorization request carries the resource, scope and S256 challenge; the token request carries the matching verifier and redirect URI. The suite then connects with the token.
+- [x] M3. Rotation, refresh, consent failure, cancellation and redaction tests pass with a pluggable store. (2026-11-30) A wrong or missing (when advertised) `iss`, a wrong state, and an error response from the wrong issuer each cause zero code exchanges. Two parallel sends observe one refresh rotation. A revoked grant is deleted and asks for authorization. A 401 recovers by one refresh, and an unattended host gets `InteractionRequired`. Insufficient scope is reported, and other 403s stay denied. A host policy still denies the repeated page, and a broken tool response is one invocation. The loopback authorizer captures a redirect and releases its port. Every rendered value is scanned for `SENTINEL`. `cabal test baikai-mcp`: 132 tests pass.
 
 ## Surprises & Discoveries
 
 The July revision specifies how clients validate the authorization response issuer and bind persisted client credentials to an authorization server. It deprecates dynamic client registration. These rules affect callback validation and storage keys as well as the login flow. [Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) · [Client registration](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration)
 
+The security page also requires refusing to proceed when authorization server metadata does not list `S256` in `code_challenge_methods_supported`, including for OpenID Connect providers. The provider enforces this before registration or consent. [Security considerations](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations)
+
+C1's hook is enough for credential delivery. A request with no grant goes out anonymously and the server's 401 challenge becomes the start of the flow (`authorizeFromChallenge`), so no change to C1 was needed. With a token lifetime shorter than the refresh skew, every send refreshes; the parallel-rotation fixture issues normal lifetimes after the first refresh.
+
 ## Decision Log
 
 - **2026-06-27.** Provide anonymous, static and delegated OAuth modes. Keep the HTTP backend, token store and consent interaction injectable. Supply an in-memory store and an opt-in desktop loopback authorizer.
 - **2026-11-30.** Put the credential implementation behind C1's per-send hook. Bind grants to resource and issuer, verify the issuer before exchanging the code, and return rejected or uncertain invocations to the host for reconciliation. [Retry ownership](../adr/0005-what-baikai-deliberately-does-not-do.md)
+- **2026-11-30 (implementation).** Key grants by principal and canonical resource, and record in each grant the issuer and client that issued it. A refresh uses only that client's registration, and the new token set replaces the old only after a complete response. Default the client to a native public client. Allow plain HTTP only for loopback authorization-server hosts (`allowLoopbackHttp`, default on, for desktop and test fixtures). The library never generates the Client ID Metadata Document: the operator hosts it and configures its URL, so the draft-00 versus draft-03 field question stays with the operator. The loopback authorizer is a single-connection listener on the `network` package, which avoids a server dependency in the library.
 
 ## Outcomes & Retrospective
 
-Not started. Acceptance requires the authenticated public client to work against local fixtures.
+Completed 2026-11-30 in the unreleased `baikai-mcp` 0.1.0.0 workspace package. `Baikai.Mcp.Auth` exports `Secret`, `CredentialRef`, `CredentialResolver`, `StaticCredentials`/`staticCredentialHook`, `parseChallenge`, `OAuthConfig`, `ClientRegistration`, `InteractiveAuthorizer`, `TokenStore`/`newInMemoryTokenStore`, `OAuthProvider`, `oauthRequestHook`, `authorizeFromChallenge`, `recoverFromChallenge` and `loopbackAuthorizer`. Operator path: configure references, compose `hostPolicy <> staticCredentialHook …` or `hostPolicy <> oauthRequestHook provider`, and on a 401 or 403 call `recoverFromChallenge`, then `authorizeFromChallenge`. Unattended hosts set no authorizer and surface `InteractionRequired`. The authenticated public client works against local fixtures only; no real accounts were used. No friction met the logging threshold.
 
 ## Context and Orientation
 

@@ -1,5 +1,6 @@
 module Main (main) where
 
+import AuthSpec qualified
 import ClientSpec qualified
 import JsonSchemaSpec qualified
 import LegacySpec qualified
@@ -18,5 +19,6 @@ main =
         LegacySpec.tests,
         ClientSpec.tests,
         JsonSchemaSpec.tests,
-        ToolSpec.tests
+        ToolSpec.tests,
+        AuthSpec.tests
       ]
