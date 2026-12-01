@@ -41,7 +41,7 @@ discovery =
           rs <- stub.requests
           methodsOf rs @?= ["server/discover"]
           map (header "Accept") rs @?= [Just "application/json, text/event-stream"]
-          KeyMap.lookup "io.modelcontextprotocol/clientInfo" (rpcMeta (rs !! 0)) @?= Just (object ["name" .= ("baikai-mcp" :: Text), "version" .= ("0.1.0.0" :: Text)])
+          KeyMap.lookup "io.modelcontextprotocol/clientInfo" (rpcMeta (rs !! 0)) @?= Just (object ["name" .= ("baikai-mcp" :: Text), "version" .= defaultClientInfo.version])
           closeMcp c,
       testCase "the same discovery result arrives over split SSE frames" $ do
         viaJson <- withStub (modernServer (\_ r _ _ -> pure (discover r))) $ \stub ->

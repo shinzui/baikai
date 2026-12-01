@@ -13,6 +13,15 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `--with-codex-rules` to activate its command rules at project or user
   scope and manage them through status, update, and uninstall.
 
+## [baikai-mcp 0.1.0.1] - 2026-11-30
+
+### Fixed
+
+- Build with crypton 1.1, which moved its byte-array classes from `memory` to
+  `ram`. An automatic `crypton-ram` flag selects crypton 1.1 with `ram`, or
+  crypton 1.0 with `memory`, to match the rest of the build plan. The code is
+  unchanged.
+
 ## [baikai-mcp 0.1.0.0] - 2026-11-30
 
 ### Added
