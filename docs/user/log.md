@@ -1,5 +1,9 @@
 # Bundle Update Log
 
+## 2026-12-01
+
+* **Release**: [MCP Client](mcp-client.md) now names `baikai-mcp` 0.1.0.1, which builds with crypton 1.0 and 1.1.
+
 ## 2026-11-30
 
 * **Release**: [MCP Client](mcp-client.md) now describes the published `baikai-mcp` 0.1.0.0 package.

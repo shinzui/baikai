@@ -13,8 +13,8 @@ generated:
 
 `baikai-mcp` is a bounded client for the Model Context Protocol (MCP). It
 targets the 2026-07-28 revision and still reaches handshake-era servers. The
-first release is `baikai-mcp` 0.1.0.0 on Hackage, built against
-`baikai ^>=0.11.0.0`.
+current release is `baikai-mcp` 0.1.0.1 on Hackage, built against
+`baikai ^>=0.11.0.0`. It works with crypton 1.0 and 1.1.
 
 An `McpConnection` is a local handle. It owns the binding to one server, the
 protocol era detected when it was opened and the request hook you supply. The
