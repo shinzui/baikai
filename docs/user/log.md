@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+* **Release**: [MCP Client](mcp-client.md) now describes the published `baikai-mcp` 0.1.0.0 package.
+
 * **Update**: Add [MCP Client](mcp-client.md), covering connection profiles, the request hook and delivery states, tools, resources, prompts, static and OAuth credentials, and the security and redaction guarantees of the unreleased `baikai-mcp` package.
 
 ## 2026-11-23
