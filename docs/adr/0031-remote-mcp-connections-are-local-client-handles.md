@@ -31,3 +31,23 @@ Protocol policy lives in one client layer: `_meta`, routing headers, the hook, c
 ## Credentials ride the request hook (2026-11-30)
 
 Credentials reach an MCP request only through the per-send request hook, and only for the endpoint's own origin. Static credentials are operator references resolved on every send. Delegated OAuth tokens are stored per principal and canonical resource and bound to the issuer and client that issued them. A request without a grant goes out anonymously; the server's challenge starts the authorization flow, which the host drives explicitly. The library never widens scopes or re-authorizes on its own. A host composes its policy hook in front of the credential hook, so a host denial always precedes credential use.
+
+## One outcome rule across the stack (2026-12-01)
+
+When the coordinating MasterPlan finished, the three repositories split the responsibilities as follows:
+
+- Baikai owns the wire and reports delivery.
+- Shikumi adapts descriptors under names it owns.
+- Shikigami owns declarations, operator bindings, authority and server processes.
+
+A remote call is sent at most once at every layer:
+
+- The client never retries.
+- The Shikumi adapter reports every failure other than a completed or tool-reported result as a non-retryable error. An outer retry therefore cannot replay the tool. [Shikumi ADR-18](mori://shinzui/shikumi/okf/adrs/concepts/ADR-18)
+- Shikigami decides each send through the request hook before any credential is used. A durable run replays an accepted result without contacting the server.
+
+Stdio and remote bindings in Shikigami share one provider construction over this client. Shikigami still starts, confines and stops the process. The approved-contract rule is in `docs/adr/0065-mcp-provider-revisions-bind-the-approved-tool-contract.md` under `mori://shinzui/shikigami` (the artifact-level URI for Shikigami ADRs is pending). [C7](mori://shinzui/shikigami/plans/142-run-approved-remote-mcp-tools-through-the-existing-declared-tool-provider) · [C9](mori://shinzui/shikigami/plans/143-replace-the-interim-stdio-mcp-session-with-the-baikai-client)
+
+## Supported crypton releases (2026-12-01)
+
+`baikai-mcp` builds with both crypton 1.0 (with `memory`) and crypton 1.1 (with `ram`). Crypton 1.1 moved its byte-array classes to `ram`, and both packages expose the module `Data.ByteArray`. An automatic Cabal flag, `crypton-ram`, therefore selects the pair without any source change. Every release archive is tested against both pairs. The flag can go once the workspace, including `baikai-kit`, accepts crypton 1.1 and the 1.0 pair is no longer supported. 0.1.0.0 had been tested only against the workspace's versions and failed to build for its first consumer, which already used crypton 1.1.

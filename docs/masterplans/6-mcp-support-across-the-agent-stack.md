@@ -64,7 +64,7 @@ Hard dependencies refer to completed whole plans unless a release is named expli
 | C6 | [Original Shikigami declaration and runner plan](mori://shinzui/shikigami/plans/12-per-agent-mcp-server-declaration-in-agent-dhall) | Superseded by [declared tools](mori://shinzui/shikigami/plans/128-let-agents-declare-cli-tools-and-mcp-servers-with-authority-attached-to-the-declaration) | Cancelled |
 | C7 | [Shikigami remote declared-tool provider](mori://shinzui/shikigami/plans/142-run-approved-remote-mcp-tools-through-the-existing-declared-tool-provider) | Released C1–C3 and C5, existing declared tools | Complete |
 | C8 | [Baikai stream transport for caller-owned stdio servers](../plans/106-mcp-stream-transport-for-caller-owned-stdio-servers.md) | C1, C2 | Complete |
-| C9 | [Shikigami stdio provider on the Baikai client](mori://shinzui/shikigami/plans/143-replace-the-interim-stdio-mcp-session-with-the-baikai-client) | Released C8, C7 | Not Started |
+| C9 | [Shikigami stdio provider on the Baikai client](mori://shinzui/shikigami/plans/143-replace-the-interim-stdio-mcp-session-with-the-baikai-client) | Released C8, C7 | Complete |
 
 ## Dependency Graph
 
@@ -88,7 +88,7 @@ For the rationale behind transport ownership, error classification and retry pol
 
 ## Progress
 
-As of 2026-11-30, every Baikai child (C1–C4 and C8) is complete and released as `baikai-mcp` 0.1.0.0, registered in `cabal.project` and `mori.dhall` and documented in [MCP Client](../user/mcp-client.md). The publication gate has passed. `cabal check` is clean, the `cabal sdist` archive builds in an isolated project against Hackage `baikai` 0.11.0.0 with all 160 tests passing, and the archive is tagged `baikai-mcp-0.1.0.0` and published at https://hackage.haskell.org/package/baikai-mcp-0.1.0.0. On 2026-12-01, `baikai-mcp` 0.1.0.1 (tag `baikai-mcp-0.1.0.1`) added support for crypton 1.1, which moved its byte-array classes from `memory` to `ram`. It has no API change, and its archive passes all 160 tests against both pairs. C5 is complete: `Shikumi.Tool.Mcp` shipped in `shikumi-tools` 0.5.0.0 on Hackage (tag `shikumi-tools-0.5.0.0`, Shikumi ADR-18 and CAP-47). All 180 package tests pass, three of them over a real `baikai-mcp` connection. C7 is complete in Shikigami commits `c5329050` and `e848564f`, which are local and not yet pushed. They pin released `baikai-mcp` 0.1.0.1 (with crypton 1.1 and ram), `shikumi-tools` 0.5.0.0 and Baikai 0.11 without overrides. In that work, a durable Skill replays its accepted remote result with the endpoint offline across the full Postgres suite (563 of 563). An edited binding or a revoked grant sends zero calls. A live `mcp-server-git` stdio regression ran one approved Skill call. C9 (Shikigami stdio provider on the Baikai client) is next. C6 is cancelled. Until C9 lands, the Shikigami stdio session cannot reach a stdio server that supports only the July release (see Surprises & Discoveries). [Baikai release request](../improvement-requests/ship-the-mcp-client-tool-and-authentication-contracts.md) · [Shikumi adapter request](mori://shinzui/shikumi/okf/improvement-requests/concepts/IR-1)
+As of 2026-11-30, every Baikai child (C1–C4 and C8) is complete and released as `baikai-mcp` 0.1.0.0, registered in `cabal.project` and `mori.dhall` and documented in [MCP Client](../user/mcp-client.md). The publication gate has passed. `cabal check` is clean, the `cabal sdist` archive builds in an isolated project against Hackage `baikai` 0.11.0.0 with all 160 tests passing, and the archive is tagged `baikai-mcp-0.1.0.0` and published at https://hackage.haskell.org/package/baikai-mcp-0.1.0.0. On 2026-12-01, `baikai-mcp` 0.1.0.1 (tag `baikai-mcp-0.1.0.1`) added support for crypton 1.1, which moved its byte-array classes from `memory` to `ram`. It has no API change, and its archive passes all 160 tests against both pairs. C5 is complete: `Shikumi.Tool.Mcp` shipped in `shikumi-tools` 0.5.0.0 on Hackage (tag `shikumi-tools-0.5.0.0`, Shikumi ADR-18 and CAP-47). All 180 package tests pass, three of them over a real `baikai-mcp` connection. C7 is complete in Shikigami commits `c5329050` and `e848564f`, which are local and not yet pushed. They pin released `baikai-mcp` 0.1.0.1 (with crypton 1.1 and ram), `shikumi-tools` 0.5.0.0 and Baikai 0.11 without overrides. In that work, a durable Skill replays its accepted remote result with the endpoint offline across the full Postgres suite (563 of 563). An edited binding or a revoked grant sends zero calls. A live `mcp-server-git` stdio regression ran one approved Skill call. C9 is complete in Shikigami commit `b3cb6342`, also local and unpushed. It replaces the interim stdio session with `connectMcpStream` from `baikai-mcp` 0.1.0.1, so stdio bindings reach servers of either protocol era and share one provider construction with remote bindings. C6 is cancelled. Every child is Complete or Cancelled, and the initiative is complete. [Baikai release request](../improvement-requests/ship-the-mcp-client-tool-and-authentication-contracts.md) · [Shikumi adapter request](mori://shinzui/shikumi/okf/improvement-requests/concepts/IR-1)
 
 ## Surprises & Discoveries
 
@@ -110,6 +110,41 @@ C7 found two release-time incompatibilities outside the plan's interfaces. `baik
 - **2026-11-30.** Keep the July release as the target after re-reading it at the upstream tag and checking the draft; no newer revision exists. Handle interim `input_required` results from all three methods that allow them. Retry a state-only result inside C1 under a round limit and the per-send hook, because the server has said the request is unfinished and the retry needs no capability. Return a result with input requests to the caller, because answering it needs capabilities this client does not advertise. Treat a header-mismatch rejection as descriptor drift and skip the automatic relist-and-retry the specification suggests, so an approved schema cannot change during a run. Keep HTTP+SSE support despite its removal eligibility because it was requested, and keep it separable so it can be dropped without touching the other profiles. Close the Shikigami stdio era gap by replacing its interim session with the shared client. Add C8 for a stream transport over caller-supplied streams and C9 for the consumer, and keep C7 scoped to remote adoption.
 
 ## Outcomes & Retrospective
+
+**Completed 2026-12-01.** Released packages:
+
+- `baikai-mcp` 0.1.0.0, and 0.1.0.1, which adds support for crypton 1.1.
+- `shikumi-tools` 0.5.0.0.
+
+Shikigami adopted both in three local commits (`c5329050`, `e848564f`, `b3cb6342`) that wait on its user's push. As a result:
+
+- A Skill can call an operator-approved tool on a remote HTTPS MCP server. It uses the declaration syntax it already used for stdio.
+- A durable run replays the accepted result with the endpoint offline.
+- Stdio servers of either protocol era now work. Live `mcp-server-git` v2026.11.27 negotiated 2026-07-28, while v2026.6.16 fell back to 2025-11-25.
+- Applications can use resources, prompts, static credentials and delegated OAuth directly from `baikai-mcp`. No consumer puts them into an agent's context yet.
+
+Compared with the original purpose, only the Skill-facing use of resources and prompts, and delegated OAuth in Shikigami, remain. Both were outside the children's acceptance criteria.
+
+What worked:
+
+- **Delivery states.** Reporting delivery (`NotSent`, `Answered`, `Uncertain`) in the C1 client gave every layer the same rule for replays without parsing error text.
+- **A binding seam.** Keeping protocol policy above an internal binding seam let C8 add stdio with no protocol changes, and C9 removed Shikigami's hand-written session.
+- **Release gates between repositories.** Gating each consumer on a published release surfaced two problems before any code was merged downstream:
+  - the dispatch policy for remote tool errors (C5);
+  - the crypton 1.1 build failure (C7).
+
+What to change:
+
+- Testing only against the workspace's own dependency versions was not enough for a first release. Test each published archive against the newest Hackage versions of its dependencies as well. See the crypton amendment to [ADR 0031](../adr/0031-remote-mcp-connections-are-local-client-handles.md).
+- Friction recorded during the initiative:
+  - [FRIC-133](mori://shinzui/shikigami/okf/friction-log/concepts/FRIC-133) is resolved.
+  - [FRIC-134](mori://shinzui/shikigami/okf/friction-log/concepts/FRIC-134) is still open. Kioku 0.14.0.0 caps Baikai below 0.11, and that belongs to Kioku.
+  - Baikai logged no friction under this initiative.
+
+Left open: a denied durable overlay invocation is parked as unresolved rather than refused. That is a Shikigami follow-up recorded in C7, and it predates this initiative.
+
+ADR distillation: the stack-wide outcome rule and the crypton support policy were added to [ADR 0031](../adr/0031-remote-mcp-connections-are-local-client-handles.md). The adapter decision is [Shikumi ADR-18](mori://shinzui/shikumi/okf/adrs/concepts/ADR-18). Task-local details stay in the child plans.
+
 
 The November review reconciled the six original plans against the release and all three working trees. Implementation outcomes begin with C1's loopback wire tests.
 
