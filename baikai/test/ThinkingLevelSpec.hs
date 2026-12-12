@@ -22,7 +22,8 @@ levels =
     ("medium", ThinkingMedium, "medium", 8192),
     ("high", ThinkingHigh, "high", 16384),
     ("xhigh", ThinkingXHigh, "xhigh", 24576),
-    ("max", ThinkingMax, "max", 32768)
+    ("max", ThinkingMax, "max", 32768),
+    ("persistent", ThinkingPersistent, "persistent", 0)
   ]
 
 renderTests :: [TestTree]

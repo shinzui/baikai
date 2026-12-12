@@ -34,7 +34,22 @@ tests :: TestTree
 tests =
   testGroup
     "ThinkingSpec"
-    [ testCase "foreign opaque reasoning cannot enter this endpoint" $ do
+    [ testCase "Claude Messages refuses persistent before mapping or strict dispatch" $ do
+        let m = anthropic_claude_haiku_4_5
+            opts = emptyOptions & #thinking .~ Just ThinkingPersistent
+            strict = opts & #evidence .~ Just (evidenceRequest "persistent" & #strictness .~ EvidenceRequired EvidenceRequestedOnly)
+            provider = apiProviderWith AnthropicMessages (\_ _ _ -> error "stream dispatched") (\_ _ _ -> error "completion dispatched") & #describeThinking .~ describeThinkingFor & #strengthCeiling .~ EvidenceModelObserved
+        case mapRequest m emptyContext opts of
+          Left msg -> assertBool "names persistent" (Text.isInfixOf "persistent" msg)
+          Right _ -> assertFailure "persistent was accepted"
+        let translation = describeThinkingFor m opts
+        translation ^. #requested @?= Just ThinkingPersistent
+        translation ^. #mode @?= ThinkingModeUnsupported
+        translation ^. #budgetTokens @?= Nothing
+        reg <- newProviderRegistryFrom [provider]
+        response <- completeRequestWith reg m emptyContext strict
+        fmap (^. #category) (responseError response) @?= Just InvalidRequest,
+      testCase "foreign opaque reasoning cannot enter this endpoint" $ do
         let thought = emptyThinkingContent & #replayState .~ Just (ThinkingReplay OpenAIResponses "gpt-6-astra" (Vector.singleton (Aeson.object [])))
             response = emptyResponse & #message . #content .~ Vector.singleton (AssistantThinking thought)
             ctx = addResponse response emptyContext
@@ -520,6 +535,7 @@ adaptiveEffort = \case
   ThinkingHigh -> Just "high"
   ThinkingXHigh -> Just "xhigh"
   ThinkingMax -> Just "max"
+  ThinkingPersistent -> Nothing
 
 -- | The pinned table above must name exactly the catalog's Anthropic
 -- ids. Without this, curating a new generation into the catalog adds a

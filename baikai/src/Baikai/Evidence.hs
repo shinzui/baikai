@@ -201,13 +201,15 @@ observedValue = \case
 
 -- | Which shape a provider's thinking configuration took on the wire.
 --
--- Encodes as a lowercase string: @budget@, @adaptive@, @flag@,
+-- Encodes as a lowercase string: @budget@, @adaptive@, @persistent@, @flag@,
 -- @toggle@, @unsupported@, @not_translated@, @absent@.
 data ThinkingMode
   = -- | The provider took an explicit token budget.
     ThinkingModeBudget
   | -- | The provider chose its own depth, steered by an effort word.
     ThinkingModeAdaptive
+  | -- | The provider accepted a persistent reasoning deadline.
+    ThinkingModePersistent
   | -- | The preference travelled as a command-line flag.
     ThinkingModeFlag
   | -- | The provider accepted a bare on/off toggle with no depth.
@@ -230,6 +232,7 @@ renderThinkingMode :: ThinkingMode -> Text
 renderThinkingMode = \case
   ThinkingModeBudget -> "budget"
   ThinkingModeAdaptive -> "adaptive"
+  ThinkingModePersistent -> "persistent"
   ThinkingModeFlag -> "flag"
   ThinkingModeToggle -> "toggle"
   ThinkingModeUnsupported -> "unsupported"
@@ -240,6 +243,7 @@ parseThinkingMode :: Text -> Maybe ThinkingMode
 parseThinkingMode = \case
   "budget" -> Just ThinkingModeBudget
   "adaptive" -> Just ThinkingModeAdaptive
+  "persistent" -> Just ThinkingModePersistent
   "flag" -> Just ThinkingModeFlag
   "toggle" -> Just ThinkingModeToggle
   "unsupported" -> Just ThinkingModeUnsupported
@@ -927,7 +931,8 @@ evidenceSchemaVersion :: Text
 -- observations are unchanged; a transmitted off request remains unobserved.
 -- Version 2.8 projects native cache controls and content-free Responses input
 -- structure. Envelopes lacking the new fields preserve their prior digests.
-evidenceSchemaVersion = "baikai.model-call-evidence/2.8"
+-- Version 2.9 adds persistent reasoning and timing replay.
+evidenceSchemaVersion = "baikai.model-call-evidence/2.9"
 
 -- | Everything Baikai can say about one completed provider call.
 --
@@ -1369,6 +1374,10 @@ markerSummary _ = []
 summariseInput :: Value -> Value
 summariseInput (Array items) = toJSON (map item (Vector.toList items))
   where
+    item (Object o)
+      | Just kind@(String t) <- KeyMap.lookup "type" o,
+        elem t ["reasoning_deadline", "current_time_reminder", "clock_call", "clock_call_output"] =
+          object ["type" .= kind]
     item (Object o) =
       object
         ( [ "role" .= maybe Null (allowedString ["system", "developer", "user", "assistant"]) (KeyMap.lookup "role" o),
@@ -1456,6 +1465,7 @@ summariseTools = \case
 
 summariseTool :: Value -> Value
 summariseTool = \case
+  Object t | KeyMap.lookup "type" t == Just (String "clock") -> object ["type" .= String "clock"]
   Object t -> object ["name" .= nameOf t]
   _ -> Null
   where

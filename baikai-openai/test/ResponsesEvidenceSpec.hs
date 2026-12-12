@@ -3,7 +3,8 @@
 module ResponsesEvidenceSpec (tests) where
 
 import Baikai hiding (describeThinking, model)
-import Baikai.Models.Generated (openai_gpt_6_astra)
+import Baikai.Models.Generated (openai_gpt_6_3_astra, openai_gpt_6_astra)
+import Baikai.Provider.OpenAI.Cli (codexCliThinking)
 import Baikai.Provider.OpenAI.Internal.Stream (SseDriver)
 import Baikai.Provider.OpenAI.Responses.Request (describeThinking)
 import Baikai.Provider.OpenAI.Responses.Stream (openaiResponsesStreamWith)
@@ -22,7 +23,7 @@ import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
-import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Vector qualified as V
 import Network.HTTP.Client.Internal qualified as HTTP
@@ -60,6 +61,54 @@ tests =
         case V.toList response.message.content of
           [AssistantThinking t, AssistantText (TextContent "hello")] -> fmap (.replayItems) t.replayState @?= Just (V.singleton reasoningItem)
           _ -> assertFailure "lost reasoning continuation",
+      testCase "persistent translation and digests preserve clock configuration and keep timing private" $ do
+        let m = openai_gpt_6_3_astra
+            opts = strictOptions & #thinking .~ Just ThinkingPersistent
+            timing ident cutoff = object ["type" .= String "reasoning_deadline", "id" .= String ident, "deadline" .= String cutoff, "reason" .= String "activated"]
+            rawA = timing "private-deadline" "2026-12-12T18:00:00Z"
+            rawB = timing "different-private-deadline" "2026-12-13T18:00:00Z"
+            output raw = object ["type" .= String "response.completed", "response" .= object ["id" .= String "r", "output" .= [raw]]]
+            context raw = addResponse (emptyResponse & #message . #content .~ V.singleton (AssistantReplay (OutputItemReplay OpenAIResponses m.modelId raw))) (systemUser "secret system prompt" "secret question")
+            complete raw = do
+              sent <- newIORef Null
+              reg <- registryFor (byteDriver sent 200 [wire (output raw)])
+              response <- completeRequestWith reg m (context raw) opts
+              responseError response @?= Nothing
+              (,) <$> proof response <*> readIORef sent
+        (a, body) <- complete rawA
+        (b, changed) <- complete rawB
+        let translated = describeThinking m opts
+            cli = codexCliThinking opts
+        translated @?= ThinkingTranslation (Just ThinkingPersistent) ThinkingModePersistent Nothing Nothing (Just "reasoning.experimental.persistent.deadline") Nothing []
+        cli.mode @?= ThinkingModeFlag
+        cli.effortText @?= Just "persistent"
+        cli.wireField @?= Just "model_reasoning_effort"
+        a.observedModel @?= Unobserved
+        assertBool "response replay affects commitment" (a.responseCommitment /= b.responseCommitment)
+        assertBool "request replay affects commitment" (commitmentDigest body /= commitmentDigest changed)
+        configurationDigest body @?= configurationDigest changed
+        case configurationProjection body of
+          Object config -> do
+            KM.lookup "tools" config @?= Just (Aeson.toJSON [object ["type" .= String "clock"]])
+            KM.lookup "reasoning" config @?= Just (object ["experimental" .= object ["persistent" .= object ["deadline" .= String "24h"]]])
+            case KM.lookup "input" config of
+              Just (Array input) -> V.last input @?= object ["type" .= String "reasoning_deadline"]
+              _ -> assertFailure "missing input projection"
+          _ -> assertFailure "missing configuration",
+      testCase "a late persistent tool result stays an HTTP error with no replay or renewal attempt" $ do
+        sent <- newIORef Null
+        dispatches <- newIORef (0 :: Int)
+        let tooLate = ["{\"error\":{\"message\":\"reasoning_deadline_exceeded\"}}"]
+        reg <- registryFor $ \env headers body metadata emit -> do
+          modifyIORef' dispatches (+ 1)
+          byteDriver sent 400 tooLate env headers body metadata emit
+        failed <- completeRequestWith reg openai_gpt_6_3_astra (contextOf [toolResult "call_late" "lookup" "late" False]) (strictOptions & #thinking .~ Just ThinkingPersistent)
+        fmap (.category) (responseError failed) @?= Just InvalidRequest
+        readIORef dispatches >>= (@?= 1)
+        body <- readIORef sent
+        case body of
+          Object request -> KM.lookup "input" request @?= Just (Aeson.toJSON [object ["type" .= String "function_call_output", "call_id" .= String "call_late", "output" .= String "late"]])
+          _ -> assertFailure "expected one HTTP request with only the tool result",
       testCase "arbitrary byte fragmentation keeps the same response commitment" $ do
         (whole, _) <- replay 200 [wire success] strictOptions
         (split, _) <- replay 200 (map BS.singleton (BS.unpack (wire success))) strictOptions
@@ -67,8 +116,8 @@ tests =
         b <- proof split
         a.responseCommitment @?= b.responseCommitment
         split.message.content @?= whole.message.content,
-      testCase "none and minimal are refused before transport with strict evidence" $
-        forM_ [ThinkingNone, ThinkingMinimal] $ \effort -> do
+      testCase "unsupported fixed levels and persistent are refused before transport with strict evidence" $
+        forM_ [ThinkingNone, ThinkingMinimal, ThinkingPersistent] $ \effort -> do
           (response, body) <- replay 200 [wire success] (strictOptions & #thinking .~ Just effort)
           assertBool "strict adjustment refused" (responseError response /= Nothing)
           body @?= Null

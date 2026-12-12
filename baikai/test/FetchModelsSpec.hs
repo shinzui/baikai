@@ -192,6 +192,19 @@ tests =
         map (^. #apiOverride) (refreshed ^. #models) @?= [Just "openai-responses"]
         map (^. #compat) (refreshed ^. #models) @?= [expected]
         assertBool "explicit compat survives rendering" ("openai-responses" `Text.isInfixOf` decodeUtf8 (renderCatalog refreshed)),
+      testCase "Astra 6.3 refresh preserves Responses persistence and fixed efforts" $ do
+        upstream <- loadUpstream
+        let mid = "gpt-6.3-astra"
+            sample = (upstream Map.! "openai") Map.! "gpt-5.4"
+            astra = sample & #modelId .~ mid
+            refreshed = applyOverrides overrides (normalizeProvider openaiSpec (Map.singleton mid astra))
+        case Aeson.eitherDecode (BSL.fromStrict (renderCatalog refreshed)) of
+          Left err -> assertFailure err
+          Right catalog -> do
+            let generated = Gen.renderModule (Gen.flattenEntries catalog)
+            mapM_
+              (\expected -> assertBool (Text.unpack expected) (expected `Text.isInfixOf` generated))
+              ["openai_gpt_6_3_astra", "api = OpenAIResponses", "supportsPersistentReasoning = True", "Just [ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax]"],
       testCase "fast rates and capability survive fetch and generator on curated models" $ do
         upstream <- loadUpstream
         let sample = (upstream Map.! "openai") Map.! "gpt-5.4"
@@ -210,7 +223,8 @@ tests =
         upstream <- loadUpstream
         let sample = (upstream Map.! "openai") Map.! "gpt-5.4"
         forM_
-          [ (openaiSpec, "gpt-6-astra", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 20 75 2 25) Nothing] Nothing),
+          [ (openaiSpec, "gpt-6.3-astra", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 16 60 0.8 20) (Just 40)] (Just 20)),
+            (openaiSpec, "gpt-6-astra", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 20 75 2 25) Nothing] Nothing),
             (openaiSpec, "gpt-6-sol", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 4 15 0.4 5) Nothing] Nothing),
             (openaiSpec, "gpt-6-luna", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 0.2 0.75 0.02 0.25) (Just 0.5)] (Just 0.25)),
             (anthropicSpec, "claude-fable-5-1", Model.PricingPolicy [] (Just 20)),

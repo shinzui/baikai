@@ -177,7 +177,7 @@ completeReviewedCodexCli ::
   Options ->
   IO (Either Text CodexHookTurn)
 completeReviewedCodexCli session ctx opts = do
-  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx)
+  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx)
   runReviewedCodexTurn session (codexCliPrompt ctx) (renderThinkingLevel <$> opts ^. #thinking) (requestedSchema opts)
 
 modelArgs :: Model -> [String]
@@ -233,7 +233,7 @@ codexCliCommandWith cfg schemaFile m ctx opts =
   )
 
 -- | Render Codex's reasoning-effort config override from
--- 'Options.thinking'. Codex accepts all seven Baikai levels verbatim;
+-- 'Options.thinking'. Codex forwards the canonical values verbatim;
 -- when 'thinking' is unset, no override is emitted.
 effortArgs :: Options -> [String]
 effortArgs opts = case opts ^. #thinking of
@@ -241,7 +241,7 @@ effortArgs opts = case opts ^. #thinking of
   Just lvl -> ["-c", "model_reasoning_effort=" <> Text.unpack (codexEffortValue lvl)]
 
 -- | The word codex's @model_reasoning_effort@ override receives. Codex
--- accepts all seven baikai levels verbatim, which makes this the identity
+-- forwards the canonical values verbatim, which makes this the identity
 -- — and makes it the one transport in baikai that expresses every level
 -- exactly.
 codexEffortValue :: ThinkingLevel -> Text
@@ -301,7 +301,7 @@ compactJson = Text.unpack . Internal.decodeUtf8Lenient . LBS.toStrict . Aeson.en
 
 runCodexCli :: CodexCliConfig -> Model -> Context -> Options -> IO Resp.Response
 runCodexCli cfg m ctx opts = do
-  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx)
+  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx)
   let schema = requestedSchema opts
       -- The envelope names the schema itself where the spawned vector
       -- names its temporary file: the random path would make the

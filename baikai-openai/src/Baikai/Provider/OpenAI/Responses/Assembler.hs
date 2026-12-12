@@ -13,15 +13,16 @@ module Baikai.Provider.OpenAI.Responses.Assembler
     assembledContent,
     observedResponse,
     terminalReason,
+    terminalNote,
   )
 where
 
 import Baikai.Api (Api (OpenAIResponses))
 import Baikai.Content qualified as C
-import Baikai.Provider.OpenAI.Responses.Request (replayableOutputItem, validateReplayItems)
+import Baikai.Provider.OpenAI.Responses.Request (isTimingItem, replayableOutputItem, validateReplayItems, validateTimingItem, validateTimingSequence)
 import Baikai.StopReason (StopReason (..))
 import Baikai.Stream.Event qualified as E
-import Control.Monad (foldM, unless)
+import Control.Monad (foldM, unless, when)
 import Data.Aeson (Value (..))
 import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KM
@@ -52,11 +53,12 @@ data Assembler = Assembler
     assembledContent :: !(V.Vector C.AssistantContent),
     -- | Actual provider response object, including raw usage availability.
     observedResponse :: !(Maybe Value),
-    terminalReason :: !(Maybe StopReason)
+    terminalReason :: !(Maybe StopReason),
+    terminalNote :: !(Maybe Text)
   }
 
 emptyAssembler :: Text -> Assembler
-emptyAssembler m = Assembler m IM.empty 0 False "" V.empty Nothing Nothing
+emptyAssembler m = Assembler m IM.empty 0 False "" V.empty Nothing Nothing Nothing
 
 -- | Consume one JSON event. Errors contain only schema diagnostics, never
 -- raw response bodies. The caller closes partial blocks and emits the
@@ -95,13 +97,15 @@ advance frame a
         "response.content_part.done" -> partEvent True "message" "content_index" frame a
         "response.reasoning_summary_part.added" -> partEvent False "reasoning" "summary_index" frame a
         "response.reasoning_summary_part.done" -> partEvent True "reasoning" "summary_index" frame a
-        "response.completed" -> terminal Stop frame a
+        "response.completed" -> terminal Stop Nothing frame a
         "response.incomplete" -> do
           response <- field "response" frame
           details <- field "incomplete_details" response
           reason <- str "reason" details
-          unless (reason == "max_output_tokens") (Left "Responses terminated incomplete for a reason other than max_output_tokens")
-          terminal Length frame a
+          case reason of
+            "max_output_tokens" -> terminal Length Nothing frame a
+            "reasoning_deadline_exceeded" -> terminal Length (Just reason) frame a
+            _ -> Left "Responses terminated incomplete for an unsupported reason"
         "response.failed" -> Left "Responses response.failed"
         "error" -> Left "Responses error event"
         -- Annotations and reasoning details do not change the public text
@@ -113,10 +117,11 @@ observe f a = do
   r <- field "response" f
   pure (a {observedResponse = Just r}, [])
 
-terminal :: StopReason -> Value -> Assembler -> Either Text (Assembler, [E.AssistantMessageEvent])
-terminal reason f a = do
+terminal :: StopReason -> Maybe Text -> Value -> Assembler -> Either Text (Assembler, [E.AssistantMessageEvent])
+terminal reason note f a = do
   r <- field "response" f
   output <- array "output" r
+  validateTimingSequence output
   mapM_
     ( \raw -> case raw of
         Object o | reason == Stop && KM.lookup "type" o == Just (String "reasoning") -> validateReplayItems (V.singleton raw)
@@ -129,7 +134,7 @@ terminal reason f a = do
   unless (drained.cursor == IM.size drained.items) (Left "Responses terminal output has a gap")
   let hasTool = any (\case C.AssistantToolCall _ -> True; _ -> False) drained.assembledContent
       stop = if reason == Stop && hasTool then ToolUse else reason
-  pure (drained {terminalReason = Just stop}, events)
+  pure (drained {terminalReason = Just stop, terminalNote = note}, events)
 
 fromSnapshot :: Bool -> Value -> Either Text Item
 fromSnapshot final raw = do
@@ -149,6 +154,10 @@ fromSnapshot final raw = do
       name <- nonempty "name" raw
       args <- str "arguments" raw
       pure (call, name, IM.singleton 0 args)
+    _ | isTimingItem k -> do
+      when final (validateTimingItem raw)
+      call <- if k == "clock_call" || k == "clock_call_output" then nonempty "call_id" raw else pure ""
+      pure (call, "", IM.empty)
     _ -> Left "Responses unsupported output item type"
   pure (Item k ident call name ps (if final then IS.fromList (IM.keys ps) else IS.empty) final (if final then Just raw else Nothing))
 
@@ -164,9 +173,22 @@ mergeSnapshot n final raw a = do
       pure a {items = IM.insert n new a.items}
     Just old -> do
       unless (old.kind == new.kind && old.identity == new.identity && old.callId == new.callId && old.functionName == new.functionName) (Left "Responses item identity changed")
-      unless (not old.complete || old.snapshot == Just raw) (Left "Responses completed item changed")
+      unless (not old.complete || snapshotMatches old raw) (Left "Responses completed item changed")
       mapM_ (\(p, t) -> unless (maybe False (T.isPrefixOf t) (IM.lookup p new.parts)) (Left "Responses final snapshot contradicts streamed content")) (IM.toList old.parts)
-      pure a {items = IM.insert n new a.items}
+      let content = case timingReplay a.scopeModel new of
+            Just replay | n < a.cursor -> a.assembledContent V.// [(n, replay)]
+            _ -> a.assembledContent
+      pure a {items = IM.insert n new a.items, assembledContent = content}
+
+-- Timing items have no public events to reconcile. The terminal can add
+-- fields, but it must preserve the values reported when the item finished.
+snapshotMatches :: Item -> Value -> Bool
+snapshotMatches old raw
+  | isTimingItem old.kind,
+    Just (Object original) <- old.snapshot,
+    Object final <- raw =
+      all (\(k, v) -> KM.lookup k final == Just v) (KM.toList original)
+  | otherwise = old.snapshot == Just raw
 
 partText :: Value -> Either Text Text
 partText p = do
@@ -230,6 +252,10 @@ visible item = go 0
 pump :: Assembler -> Either Text (Assembler, [E.AssistantMessageEvent])
 pump a = case IM.lookup a.cursor a.items of
   Nothing -> Right (a, [])
+  Just item | isTimingItem item.kind ->
+    case timingReplay a.scopeModel item of
+      Nothing -> Right (a, [])
+      Just replay -> pump a {cursor = a.cursor + 1, assembledContent = V.snoc a.assembledContent replay}
   Just item -> do
     let txt = visible item
         n = V.length a.assembledContent
@@ -243,7 +269,7 @@ pump a = case IM.lookup a.cursor a.items of
         let content = itemContent a.scopeModel True item
             closed = openedState {cursor = a.cursor + 1, opened = False, emitted = "", assembledContent = V.snoc a.assembledContent content}
         (next, events) <- pump closed
-        pure (next, start <> deltas <> [endEvent n content] <> events)
+        pure (next, start <> deltas <> endEvents n content <> events)
       else pure (openedState, start <> deltas)
 
 -- | Close an interrupted stream, retaining every observed item. An item
@@ -252,6 +278,10 @@ pump a = case IM.lookup a.cursor a.items of
 closePartial :: Assembler -> (Assembler, [E.AssistantMessageEvent])
 closePartial a = foldl close (a, []) [(n, i) | (n, i) <- IM.toAscList a.items, n >= a.cursor]
   where
+    close (s, events) (outputIndex, item)
+      | isTimingItem item.kind =
+          let content = maybe s.assembledContent (V.snoc s.assembledContent) (timingReplay s.scopeModel item)
+           in (s {cursor = outputIndex + 1, assembledContent = content}, events)
     close (s, events) (outputIndex, item) =
       let n = V.length s.assembledContent
           txt = T.concat (IM.elems item.parts)
@@ -259,7 +289,12 @@ closePartial a = foldl close (a, []) [(n, i) | (n, i) <- IM.toAscList a.items, n
           content = itemContent s.scopeModel item.complete item
           starts = if s.opened then [] else [startEvent item.kind n]
           deltas = if T.null suffix then [] else [deltaEvent item.kind n suffix]
-       in (s {cursor = outputIndex + 1, opened = False, emitted = "", assembledContent = V.snoc s.assembledContent content}, events <> starts <> deltas <> [endEvent n content])
+       in (s {cursor = outputIndex + 1, opened = False, emitted = "", assembledContent = V.snoc s.assembledContent content}, events <> starts <> deltas <> endEvents n content)
+
+timingReplay :: Text -> Item -> Maybe C.AssistantContent
+timingReplay m item
+  | isTimingItem item.kind = C.AssistantReplay . C.OutputItemReplay OpenAIResponses m <$> item.snapshot
+  | otherwise = Nothing
 
 itemContent :: Text -> Bool -> Item -> C.AssistantContent
 itemContent m final item =
@@ -293,11 +328,12 @@ deltaEvent "reasoning" n txt = E.ThinkingDelta (E.DeltaPayload n txt)
 deltaEvent "function_call" n txt = E.ToolCallDelta (E.DeltaPayload n txt)
 deltaEvent _ n txt = E.TextDelta (E.DeltaPayload n txt)
 
-endEvent :: Int -> C.AssistantContent -> E.AssistantMessageEvent
-endEvent n (C.AssistantData c) = E.DataEnd (E.DataEndPayload n c)
-endEvent n (C.AssistantThinking c) = E.ThinkingEnd (E.ThinkingEndPayload n c)
-endEvent n (C.AssistantToolCall c) = E.ToolCallEnd (E.ToolCallEndPayload n c)
-endEvent n (C.AssistantText c) = E.TextEnd (E.BlockEndPayload n c.text)
+endEvents :: Int -> C.AssistantContent -> [E.AssistantMessageEvent]
+endEvents n (C.AssistantData c) = [E.DataEnd (E.DataEndPayload n c)]
+endEvents n (C.AssistantThinking c) = [E.ThinkingEnd (E.ThinkingEndPayload n c)]
+endEvents n (C.AssistantToolCall c) = [E.ToolCallEnd (E.ToolCallEndPayload n c)]
+endEvents n (C.AssistantText c) = [E.TextEnd (E.BlockEndPayload n c.text)]
+endEvents _ (C.AssistantReplay _) = []
 
 field :: Key -> Value -> Either Text Value
 field k (Object o) = maybe (Left "Responses missing required event field") Right (KM.lookup k o)

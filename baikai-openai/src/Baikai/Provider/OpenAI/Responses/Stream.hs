@@ -133,7 +133,7 @@ terminate err s = do
         Just _ -> A.closePartial s.assembler
       reason = maybe (fromMaybe Stop (A.terminalReason assembled)) (const ErrorReason) err
       usage = responseUsage s.model s.effectiveRetention s.observed
-      payload = M.AssistantPayload (A.assembledContent assembled) usage reason (fmap (^. #message) err) (Just now)
+      payload = M.AssistantPayload (A.assembledContent assembled) usage reason (fmap (^. #message) err <|> A.terminalNote assembled) (Just now)
       msg = M.AssistantMessage payload
       rid = s.observed >>= textField "id"
       status = maybe Ev.CallSucceeded (const Ev.CallFailed) err

@@ -9,6 +9,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Add GPT-6.3 Astra on OpenAI Responses and opt-in persistent reasoning on
+  supported Responses models and Codex. Public sum types gain
+  `ThinkingPersistent`, `ThinkingModePersistent`, `AssistantReplay`, and
+  `UnsupportedEffort`. Update downstream exhaustive matches for these
+  constructors. `OpenAIResponsesCompat` gains the `supportsPersistentReasoning`
+  field, which defaults to false. Model-call evidence advances to schema 2.9.
 - `baikai-kit` skills can ship a native `codex.rules` file. Install with
   `--with-codex-rules` to activate its command rules at project or user
   scope and manage them through status, update, and uninstall.

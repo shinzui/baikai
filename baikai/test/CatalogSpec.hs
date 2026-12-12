@@ -25,7 +25,7 @@ import Baikai.Compat
   ( AnthropicAssistantPrefillPolicy (..),
     AnthropicMessagesCompat,
     AnthropicThinkingStyle (..),
-    OpenAIResponsesCompat (supportedReasoningEfforts, supportsLongCacheRetention, supportsPromptCacheOptions, supportsSamplingParameters),
+    OpenAIResponsesCompat (supportedReasoningEfforts, supportsLongCacheRetention, supportsPersistentReasoning, supportsPromptCacheOptions, supportsSamplingParameters),
     assistantPrefillPolicy,
     supportsFastMode,
     supportsForcedToolChoice,
@@ -42,7 +42,7 @@ import Baikai.Model
     modelId,
   )
 import Baikai.Model qualified as M
-import Baikai.Models.Generated (allModels)
+import Baikai.Models.Generated (allModels, openai_gpt_6_3_astra)
 import Baikai.ThinkingLevel (ThinkingLevel (..))
 import Data.ByteString qualified as BS
 import Data.List (sort)
@@ -75,6 +75,17 @@ tests =
             c.supportsSamplingParameters @?= False
             c.supportedReasoningEfforts @?= Just [ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax]
           _ -> assertFailure "Astra needs explicit OpenAI endpoint facts",
+      testCase "Astra 6.3 ships exactly one native Responses binding and the persistent capability" $ do
+        let m = openai_gpt_6_3_astra
+            facts = M.openaiResponsesCompatFor m
+        filter ((== "gpt-6.3-astra") . modelId) allModels @?= [m]
+        api m @?= OpenAIResponses
+        M.reasoning m @?= True
+        M.contextWindow m @?= 1050000
+        M.maxOutputTokens m @?= 128000
+        facts.supportsPersistentReasoning @?= True
+        facts.supportedReasoningEfforts @?= Just [ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax]
+        [modelId old | old <- allModels, (M.openaiResponsesCompatFor old).supportsPersistentReasoning] @?= ["gpt-6.3-astra"],
       testCase "Sol, Luna, and Terra select Responses with explicit endpoint facts" $
         mapM_
           ( \mid -> do

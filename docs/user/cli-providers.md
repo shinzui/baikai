@@ -418,7 +418,7 @@ types compile:
    `Options.thinking` is forwarded as the app's reasoning-effort flag —
    `claude -p` receives `--effort <level>` (with `none` and `minimal` collapsed to
    `low`, since the `claude` CLI has neither) and `codex exec`
-   receives `-c model_reasoning_effort=<level>` (all seven levels
+   receives `-c model_reasoning_effort=<level>` (all fixed levels and `persistent`
    verbatim); leaving `thinking = Nothing` emits no effort flag.
    `Options.responseFormat` is forwarded when it is a `JsonSchema`
    (see [Structured output](#structured-output)). And
@@ -426,6 +426,12 @@ types compile:
    `ModelCallEvidence` record for the subprocess call, described in
    [Model-Call Evidence](model-call-evidence.md). Every other field can
    be left at `emptyOptions`.
+
+For batch Codex, use a CLI model with `api = OpenAICompletionsCli` and
+`modelId = "gpt-6.3-astra"`, then set `Options.thinking` to
+`Just ThinkingPersistent`. Codex validates the model and effort for the
+installed version and account. Local cancellation still applies, and a longer
+run can consume more billable tokens.
 
 If your code needs to handle both API and CLI providers
 generically, *don't* assume `Options` settings will take effect —

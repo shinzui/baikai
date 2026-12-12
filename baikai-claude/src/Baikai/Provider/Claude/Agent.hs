@@ -91,6 +91,7 @@ claudeAgentCommand ::
 claudeAgentCommand cfg req
   | req ^. #provider /= AgentClaude =
       Left (ProviderMismatch AgentClaude (req ^. #provider))
+  | req ^. #effort == Just ThinkingPersistent = Left (UnsupportedEffort AgentClaude ThinkingPersistent)
   | otherwise = do
       permission <- permissionModeArgs (req ^. #safety . #capability)
       pure

@@ -906,6 +906,26 @@ Reasoning effort follows each tool's own vocabulary. Claude receives
 canonical levels unchanged. A blank `model` emits no `--model` flag on either
 provider.
 
+For a Codex job using GPT-6.3 Astra, opt into reasoning across tool calls with:
+
+```kdl
+jobs {
+  astra {
+    provider "codex"
+    working-dir "."
+    model "gpt-6.3-astra"
+    effort "persistent"
+    safety {
+      capability "read-only"
+    }
+  }
+}
+```
+
+Reviewed runs pass the same model and effort to the Codex app server. The job's
+timeout and operator ceiling still apply. Codex validates availability, and
+longer work can consume more billable tokens.
+
 Raw provider arguments are appended verbatim after every structured flag and
 are neither inspected nor rewritten. That channel is gated once, by the
 operator ceiling — adding a second check that scans for dangerous flag

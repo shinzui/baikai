@@ -35,7 +35,7 @@ import Baikai.Agent.Config
     repositoryScopeViolations,
     resolveAgentJob,
   )
-import Baikai.ThinkingLevel (ThinkingLevel (ThinkingNone))
+import Baikai.ThinkingLevel (ThinkingLevel (ThinkingNone, ThinkingPersistent))
 import Control.Lens ((^.))
 import Data.Generics.Labels ()
 import Data.List (isPrefixOf, isSuffixOf)
@@ -75,6 +75,12 @@ configTests =
             withConfigs Nothing (Just (jobDocWith "read-only" ["effort \"none\""])) $ \paths -> do
               job <- resolveJob paths noEnvironment [] "demo"
               job ^. #effort @?= Just ThinkingNone,
+          testCase "Codex Astra job carries the persistent effort through to its request" $
+            withConfigs Nothing (Just (operatorSettingsDoc ["provider \"codex\"", "working-dir \".\"", "model \"gpt-6.3-astra\"", "effort \"persistent\"", "safety { capability \"read-only\" }"])) $ \paths -> do
+              job <- resolveJob paths noEnvironment [] "demo"
+              let request = agentJobRequest job ""
+              request ^. #effort @?= Just ThinkingPersistent
+              request ^. #modelId @?= Just "gpt-6.3-astra",
           singleArgumentListTest,
           outputFormatTest,
           missingFileTest

@@ -33,7 +33,8 @@ tests :: TestTree
 tests =
   testGroup
     "ShapeSpec"
-    [ thinkingNoneTests,
+    [ persistentRefusal,
+      thinkingNoneTests,
       endpointPolicyTests,
       deepseekShapeTest,
       nativeHigherEffortTests,
@@ -574,3 +575,20 @@ thinkingNoneTests =
     ]
   where
     off = emptyOptions & #thinking .~ Just ThinkingNone
+
+persistentRefusal :: TestTree
+persistentRefusal = testCase "native and compatible Chat refuse persistent before credentials or strict dispatch" $ do
+  let opts = emptyOptions & #thinking .~ Just ThinkingPersistent
+      strict = opts & #evidence .~ Just (evidenceRequest "persistent" & #strictness .~ EvidenceRequired EvidenceRequestedOnly)
+      describe m = describeThinkingShape (openaiCompletionsCompatFor m) (m ^. #reasoning)
+      provider = apiProviderWith OpenAIChatCompletions (\_ _ _ -> error "stream dispatched") (\_ _ _ -> error "completion dispatched") & #describeThinking .~ describe & #strengthCeiling .~ EvidenceModelObserved
+  reg <- newProviderRegistryFrom [provider]
+  forM_ [Models.openai_gpt_5, Models.deepseek_deepseek_reasoner] $ \m -> do
+    case mapRequest m emptyContext opts of
+      Left msg -> Text.isInfixOf "persistent" msg @?= True
+      Right _ -> assertFailure "persistent reached Chat mapping"
+    let translation = describe m opts
+    translation ^. #requested @?= Just ThinkingPersistent
+    translation ^. #mode @?= ThinkingModeUnsupported
+    response <- completeRequestWith reg m emptyContext strict
+    fmap (^. #category) (responseError response) @?= Just InvalidRequest

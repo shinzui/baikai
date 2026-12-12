@@ -10,6 +10,12 @@ provenance:
     model: "gpt-6.3-astra"
     harness: "codex-cli"
     at: 2026-12-12T01:13:51Z
+  revisions:
+    - model: "gpt-6.2-sol"
+      harness: "codex-cli"
+      at: 2026-12-12T01:41:09Z
+      mode: "implement"
+      note: "Implement Astra 6.3 catalog and persistent reasoning across Codex and Responses."
 ---
 
 # Support GPT-6.3 Astra and persistent reasoning in Codex and OpenAI Responses
@@ -29,12 +35,22 @@ Prove the feature with a captured Codex invocation and a two-request OpenAI Resp
 
 ## Progress
 
-- [ ] The generated Astra 6.3 model routes to Responses with verified limits, prices and fixed reasoning choices, and survives a catalog refresh.
-- [ ] Codex batch, interactive, unattended and reviewed runs accept persistent mode and report its translation accurately. Unsupported transports refuse it locally.
-- [ ] Responses sends the persistent configuration, handles timing items and expiry, and resumes a saved conversation with its deadline intact.
+- [x] 2026-12-12 UTC. The generated Astra 6.3 binding routes to Responses with the verified limits, fixed reasoning choices and Standard prices. The fetched row matched the checked-in entry, regeneration was byte-identical, and the catalog and pricing tests passed at both sides of the 272,000-token boundary.
+- [x] 2026-12-12 UTC. Codex batch, interactive, unattended and reviewed fixtures captured the Astra model and persistent override. The built agent delivered the prompt on stdin and honored its local timeout. Chat and Claude refused persistent requests before dispatch, including strict evidence paths.
+- [x] 2026-12-12 UTC. The Responses fixture saved and reloaded the first response, then sent the original input and ordered output items with a single local tool result. Both requests carried the hosted clock and original deadline setting. Expiry preserved partial content and usage, and an HTTP rejection of a late result produced one failed dispatch.
 
 
 ## Surprises & Discoveries
+
+The live model feed supplied the complete Astra 6.3 base row, so no rate or
+limit override was needed. Normalization supplies the endpoint, cache capability,
+persistent capability, and long-input pricing. The fetched Astra entry matched
+the checked-in JSON value, and the regenerated module changed only for Astra.
+
+The installed Codex 0.177.1 cache lists `persistent` for Astra 6.3. Its generated
+app-server schema accepts a nonempty string for the optional turn effort. The
+offline app-server fixture confirmed what Baikai transmits for both reviewed
+entry points and retained the reported hook denial.
 
 
 ## Decision Log
@@ -45,6 +61,17 @@ On 2026-12-11, include the normal generated Responses binding as well as Codex. 
 
 
 ## Outcomes & Retrospective
+
+Astra 6.3 is available as `openai_gpt_6_3_astra`. Callers opt into persistent
+reasoning with `ThinkingPersistent` in Haskell or `effort "persistent"` in a
+Codex job. The wire protocol, saved replay, and digest behavior were verified
+with offline fixtures. The two-request test ended with `done` and `Stop`.
+The durable replay rules are documented in [ADR 0019](../adr/0019-reasoning-continuation-is-scoped-to-its-provider-and-model.md).
+
+`cabal build all` passed. The required core (867 tests), OpenAI (372),
+Claude (503), and agent (119) suites passed, along with `doc-shapes` and
+`smoke-options`. Generator comparison, formatting, and whitespace checks
+passed.
 
 
 ## Context and Orientation

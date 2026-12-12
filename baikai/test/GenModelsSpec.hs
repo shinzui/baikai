@@ -28,9 +28,9 @@ tests =
   testGroup
     "Baikai.GenModels"
     [ testCase "legacy OpenAI runtime JSON defaults missing native policy" $ do
-        let legacy c = case Aeson.toJSON c of Aeson.Object o -> Aeson.Object (KM.delete "nativeCachePolicy" (KM.delete "cacheControlFormat" (KM.delete "supportedReasoningEfforts" o))); v -> v
+        let legacy c = case Aeson.toJSON c of Aeson.Object o -> Aeson.Object (foldr KM.delete o ["nativeCachePolicy", "cacheControlFormat", "supportedReasoningEfforts", "supportsPersistentReasoning"]); v -> v
         case Aeson.fromJSON (legacy C.defaultOpenAIResponsesCompat) of
-          Aeson.Success c -> assertBool "absent Responses policy" ((c :: C.OpenAIResponsesCompat).nativeCachePolicy == Nothing)
+          Aeson.Success c -> assertBool "absent Responses policy" ((c :: C.OpenAIResponsesCompat).nativeCachePolicy == Nothing && not c.supportsPersistentReasoning)
           Aeson.Error err -> assertFailure err
         case Aeson.fromJSON (legacy C.defaultOpenAICompletionsCompat) of
           Aeson.Success c -> assertBool "absent Chat policy" ((c :: C.OpenAICompletionsCompat).nativeCachePolicy == Nothing)
@@ -81,12 +81,29 @@ tests =
             mapM_ (\expected -> assertBool (Text.unpack expected) (expected `Text.isInfixOf` rendered)) ["CompatOpenAIResponses", "supportsPromptCacheOptions = True", "supportsLongCacheRetention = False", "supportsSamplingParameters = False", "Just [ThinkingLow, ThinkingMax]"],
       testCase "OpenAI effort policy rejects empty, duplicate, unordered and unknown levels" $
         mapM_
-          ( \levels ->
-              case Aeson.fromJSON (Aeson.object ["kind" Aeson..= ("openai-completions" :: Text), "supportedReasoningEfforts" Aeson..= levels]) :: Aeson.Result CatalogCompat of
+          ( \(kind, levels) ->
+              case Aeson.fromJSON (Aeson.object ["kind" Aeson..= kind, "supportedReasoningEfforts" Aeson..= levels]) :: Aeson.Result CatalogCompat of
                 Aeson.Error _ -> pure ()
                 Aeson.Success _ -> assertFailure "invalid effort policy accepted"
           )
-          ([[], ["low", "low"], ["high", "low"], ["unknown"]] :: [[Text]]),
+          [(kind, levels) | kind <- ["openai-completions", "openai-responses"] :: [Text], levels <- [[], ["low", "low"], ["high", "low"], ["unknown"], ["low", "persistent"]] :: [[Text]]],
+      testCase "catalog refuses persistent capability for a model without reasoning" $ do
+        let block = Aeson.object ["kind" Aeson..= ("openai-responses" :: Text), "supportsPersistentReasoning" Aeson..= True]
+            modelRow extras =
+              Aeson.object $
+                [ "id" Aeson..= ("test" :: Text),
+                  "name" Aeson..= ("Test" :: Text),
+                  "input" Aeson..= (["text"] :: [Text]),
+                  "cost" Aeson..= Aeson.object ["input" Aeson..= (1 :: Int), "output" Aeson..= (1 :: Int), "cacheRead" Aeson..= (0 :: Int), "cacheWrite" Aeson..= (0 :: Int)],
+                  "contextWindow" Aeson..= (1 :: Int),
+                  "maxOutputTokens" Aeson..= (1 :: Int)
+                ]
+                  <> extras
+            catalog c row = Aeson.object ["provider" Aeson..= ("openai" :: Text), "baseUrl" Aeson..= ("https://api.openai.com" :: Text), "api" Aeson..= ("openai-responses" :: Text), "compat" Aeson..= c, "models" Aeson..= [row]]
+        forM_ [catalog block (modelRow []), catalog (Aeson.String "auto") (modelRow ["compat" Aeson..= block])] $ \raw ->
+          case Aeson.fromJSON raw :: Aeson.Result CatalogFile of
+            Aeson.Error _ -> pure ()
+            Aeson.Success _ -> assertFailure "non-reasoning model accepted persistent capability",
       testCase "checkIdentifierCollisions rejects sanitized binding duplicates" $ do
         let entries = flattenEntries collisionCatalog
         case checkIdentifierCollisions entries of

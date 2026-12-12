@@ -280,6 +280,7 @@ openaiInclude =
           ("gpt-6.1-sol", Just (CatalogResponsesCompat gpt61ResponsesFacts)),
           ("gpt-6.1-terra", Just (CatalogResponsesCompat terraResponsesFacts)),
           ("gpt-6.2-astra", Just (CatalogResponsesCompat gpt62ResponsesFacts)),
+          ("gpt-6.3-astra", Just (CatalogResponsesCompat (gpt62ResponsesFacts & #supportsPersistentReasoning .~ True))),
           ("gpt-6.2-sol", Just (CatalogResponsesCompat gpt62ResponsesFacts)),
           ("gpt-6-sol", Just (CatalogResponsesCompat gpt6ResponsesFacts)),
           ("gpt-6-luna", Just (CatalogResponsesCompat lunaResponsesFacts))
@@ -744,6 +745,9 @@ pricingPolicies =
       -- 1.5x for output when input exceeds 272K.
       -- https://developers.openai.com/api/docs/models/gpt-6.2-astra
       -- https://developers.openai.com/api/docs/models/gpt-6.2-sol
+      -- 2026-12-11: Astra 6.3 retains the same Standard tier and cache rates.
+      -- https://developers.openai.com/api/docs/models/gpt-6.3-astra
+      (("openai", "gpt-6.3-astra"), Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 16 60 0.8 20) (Just 40)] (Just 20)),
       (("openai", "gpt-6.2-astra"), Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 16 60 0.8 20) (Just 40)] (Just 20)),
       (("openai", "gpt-6.2-sol"), Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 4 15 0.2 5) (Just 10)] (Just 5)),
       (("openai", "gpt-6-astra"), Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 20 75 2 25) Nothing] Nothing),
@@ -834,6 +838,7 @@ renderModelCompat (Just (CatalogResponsesCompat facts)) =
     "        \"supportsPromptCacheOptions\": " <> jsonBool (facts ^. #supportsPromptCacheOptions) <> ","
   ]
     <> ["        \"systemPromptInInput\": true," | facts ^. #systemPromptInInput]
+    <> ["        \"supportsPersistentReasoning\": true," | facts ^. #supportsPersistentReasoning]
     <> [ "        \"nativeCachePolicy\": " <> maybe "null" (decodeUtf8 . LBS.toStrict . encode) (facts ^. #nativeCachePolicy) <> ",",
          "        \"supportedReasoningEfforts\": " <> maybe "null" (\xs -> "[" <> Text.intercalate ", " (map (jsonString . renderThinkingLevel) xs) <> "]") (facts ^. #supportedReasoningEfforts),
          "      },"

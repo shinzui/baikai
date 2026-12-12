@@ -20,6 +20,7 @@ module Baikai.Context
     tools,
     emptyContext,
     refuseAssistantDataHistory,
+    refuseAssistantReplayHistory,
     contextOf,
     systemUser,
     addUser,
@@ -181,3 +182,11 @@ refuseAssistantDataHistory ctx = case [ "messages[" <> Text.pack (show i) <> "].
                                       ] of
   [] -> Right ()
   path : _ -> Left (unsupportedFeature path "This transport cannot replay AssistantData evidence")
+
+-- | Reject replay-only blocks before dispatch on transports that cannot
+-- carry their provider-scoped output items.
+refuseAssistantReplayHistory :: Context -> Either BaikaiError ()
+refuseAssistantReplayHistory ctx =
+  case [() | AssistantMessage p <- V.toList (ctx ^. #messages), AssistantReplay _ <- V.toList (p ^. #content)] of
+    [] -> Right ()
+    _ -> Left (unsupportedFeature "messages" "This transport cannot replay opaque Responses timing items")

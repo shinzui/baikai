@@ -184,8 +184,14 @@ including it made the digest change whenever a price was edited, and left
 a verifier holding only the response unable to recompute it.
 
 Those changes introduced version 2.0. Records now say
-`baikai.model-call-evidence/2.7`. Version 2.7 adds the explicit `none` thinking
-preference without changing digest rules. Disabling reasoning is a transmitted
+`baikai.model-call-evidence/2.9`. A persistent Responses request reports mode
+`persistent` and wire field `reasoning.experimental.persistent.deadline`,
+with an empty effort and budget. The configured duration and hosted clock
+appear in configuration. Timing item values and IDs are private replay data
+covered by the full commitment. Codex batch and unattended exec report mode
+`flag` and the transmitted `model_reasoning_effort=persistent` override.
+Version 2.8 projects native cache controls and Responses input. Version 2.7
+adds the explicit `none` thinking preference without changing digest rules. Disabling reasoning is a transmitted
 request, not an observation of server execution. Strict mode refuses an off
 request that must be clamped or omitted on a host lacking controls. Version 2.6 adds structured answer content to response commitments and optional typed request problems. It retains the existing canonical algorithm. Version 2.5 adds optional
 `error_info.refusal_category`, preserving the provider category separately from

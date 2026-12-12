@@ -13,6 +13,9 @@ module Baikai.Provider.OpenAI.Responses.Request
     validateReplay,
     validateReplayItems,
     replayableOutputItem,
+    isTimingItem,
+    validateTimingItem,
+    validateTimingSequence,
   )
 where
 
@@ -30,9 +33,9 @@ import Baikai.Options (Options (..))
 import Baikai.Provider.OpenAI.Internal.Cache qualified as Cache
 import Baikai.Provider.OpenAI.Shape (resolveSupportedEffort)
 import Baikai.ResponseFormat (JsonSchemaFormat (..), ResponseFormat (..))
-import Baikai.ThinkingLevel (renderThinkingLevel)
+import Baikai.ThinkingLevel (ThinkingLevel (..), renderThinkingLevel)
 import Baikai.Tool qualified as T
-import Control.Monad (unless)
+import Control.Monad (foldM, unless, when)
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KM
@@ -41,9 +44,12 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.List (nub, sort)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
+import Data.Time (UTCTime)
+import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Data.Vector qualified as V
 import GHC.Generics (Generic)
 import OpenAI.V1.Models qualified as SDK
@@ -63,16 +69,22 @@ mapRequest m ctx opts = do
   either (Left . Error.message) pure (Context.refuseAssistantDataHistory ctx)
   unless (normaliseApi m.api == OpenAIResponses) (Left "Responses requires Model.api = OpenAIResponses")
   let compat = openaiResponsesCompatFor m
+      (reasoning, translation) = thinkingFields m opts
+      persistent = translation.mode == E.ThinkingModePersistent
       unsupported = [name | (name, present) <- [("stopSequences", not (null opts.stopSequences)), ("seed", isJust opts.seed), ("frequencyPenalty", isJust opts.frequencyPenalty), ("presencePenalty", isJust opts.presencePenalty)], present]
   unless (null unsupported) (Left ("Responses cannot encode Options fields: " <> Text.intercalate ", " unsupported))
   case compat.supportedReasoningEfforts of
-    Just xs | null xs || xs /= sort (nub xs) -> Left "supportedReasoningEfforts must be nonempty, unique and ordered"
+    Just xs | null xs || ThinkingPersistent `elem` xs || xs /= sort (nub xs) -> Left "supportedReasoningEfforts must be nonempty, unique, ordered fixed efforts"
     _ -> pure ()
+  when (compat.supportsPersistentReasoning && not m.reasoning) (Left "Persistent reasoning capability requires a reasoning model")
+  when (opts.thinking == Just ThinkingPersistent && not persistent) (Left "This Responses model does not support persistent reasoning")
+  when (persistent && opts.toolChoice `notElem` [Nothing, Just T.ToolChoiceAuto]) (Left "Persistent reasoning requires automatic tool choice so the hosted clock remains available")
   metadata <- traverse metadataText opts.metadata
   unless (Map.size metadata <= 16 && all ((<= 64) . Text.length) (Map.keys metadata)) (Left "Responses metadata allows at most 16 keys of at most 64 characters")
-  items <- concat <$> traverse (messageItems m) (V.toList ctx.messages)
+  items <- concat <$> traverse (messageItems m persistent) (V.toList ctx.messages)
   let ids = [i | Object item <- items, Just (String i) <- [KM.lookup "id" item]]
   unless (length ids == length (nub ids)) (Left "Responses history contains duplicate item IDs")
+  validateTimingSequence items
   choice <- toolChoiceFields ctx opts
   cache <- Cache.responsesCachePlan m opts
   let prefix =
@@ -85,7 +97,7 @@ mapRequest m ctx opts = do
                   ["type" .= String "input_text", "text" .= text]
                     <> ["prompt_cache_breakpoint" .= object ["mode" .= String "explicit"] | cache.markPrefix]
         ]
-  let (reasoning, translation) = thinkingFields m opts
+  let tools = V.map sdkTool ctx.tools
       cap = fromMaybe m.maxOutputTokens opts.maxTokens
       base =
         Aeson.toJSON
@@ -99,9 +111,10 @@ mapRequest m ctx opts = do
               R.temperature = if compat.supportsSamplingParameters then opts.temperature else Nothing,
               R.top_p = if compat.supportsSamplingParameters then opts.topP else Nothing,
               R.metadata = if Map.null metadata then Nothing else Just metadata,
-              R.tools = if V.null ctx.tools then Nothing else Just (V.map sdkTool ctx.tools)
+              R.tools = if V.null tools then Nothing else Just tools
             }
-      extras = [("input", Aeson.toJSON (prefix <> items))] <> reasoning <> choice <> cache.cacheFields <> formatFields opts
+      clockTools = [("tools", Array (V.snoc (V.map Aeson.toJSON tools) (object ["type" .= String "clock"]))) | persistent]
+      extras = [("input", Aeson.toJSON (prefix <> items))] <> reasoning <> clockTools <> choice <> cache.cacheFields <> formatFields opts
   case base of
     Object obj -> pure (PreparedRequest (Object (KM.union (KM.fromList extras) obj)) translation cache.effectiveRetention)
     _ -> Left "Responses SDK request did not encode as an object"
@@ -119,6 +132,12 @@ thinkingFields m opts = (fields, thought {E.adjustments = thought.adjustments <>
     compat = openaiResponsesCompatFor m
     (fields, thought) = case opts.thinking of
       Nothing -> ([], E.noThinkingRequested)
+      Just ThinkingPersistent
+        | m.reasoning && compat.supportsPersistentReasoning ->
+            ( [("reasoning", object ["experimental" .= object ["persistent" .= object ["deadline" .= String "24h"]]])],
+              E.ThinkingTranslation (Just ThinkingPersistent) E.ThinkingModePersistent Nothing Nothing (Just "reasoning.experimental.persistent.deadline") Nothing []
+            )
+        | otherwise -> ([], E.ThinkingTranslation (Just ThinkingPersistent) E.ThinkingModeUnsupported Nothing Nothing Nothing Nothing [E.ThinkingDroppedUnsupportedModel ThinkingPersistent])
       Just lvl | not m.reasoning -> ([], E.ThinkingTranslation (Just lvl) E.ThinkingModeUnsupported Nothing Nothing Nothing Nothing [E.ThinkingDroppedUnsupportedModel lvl])
       Just lvl ->
         let effort = renderThinkingLevel (resolveSupportedEffort compat.supportedReasoningEfforts lvl)
@@ -166,8 +185,8 @@ formatFields opts = case opts.responseFormat of
       )
     ]
 
-messageItems :: Model -> M.Message -> Either Text [Value]
-messageItems m = \case
+messageItems :: Model -> Bool -> M.Message -> Either Text [Value]
+messageItems m persistent = \case
   M.UserMessage p -> pure [object ["role" .= ("user" :: Text), "content" .= V.map userPart p.content]]
   M.AssistantMessage p -> concat <$> traverse assistantItem (V.toList p.content)
   M.ToolResultMessage p -> do
@@ -183,6 +202,11 @@ messageItems m = \case
           pure [state.outputReplayItem]
       | otherwise = projectedItem block
     projectedItem = \case
+      C.AssistantReplay state -> do
+        unless (normaliseApi state.outputReplayApi == OpenAIResponses && state.outputReplayModel == m.modelId) (Left "Responses timing replay belongs to another API or model")
+        unless persistent (Left "Responses timing replay requires persistent reasoning")
+        validateTimingItem state.outputReplayItem
+        pure [state.outputReplayItem]
       C.AssistantData _ -> Left "Cannot replay AssistantData evidence"
       C.AssistantText t -> pure [object ["role" .= ("assistant" :: Text), "content" .= t.text]]
       C.AssistantToolCall tc -> do
@@ -237,6 +261,49 @@ validateReplayItems items = do
     item _ = Left "Malformed Responses reasoning replay: expected reasoning type, id, encrypted_content and summary"
     summaryPart (Object o) = KM.lookup "type" o == Just (String "summary_text") && case KM.lookup "text" o of Just (String _) -> True; _ -> False
     summaryPart _ = False
+
+-- | Timing items never become visible content or local tool calls.
+isTimingItem :: Text -> Bool
+isTimingItem kind = kind `elem` ["reasoning_deadline", "current_time_reminder", "clock_call", "clock_call_output"]
+
+-- Validate a completed snapshot while leaving its JSON intact for replay.
+validateTimingItem :: Value -> Either Text ()
+validateTimingItem (Object item)
+  | Just (String kind) <- KM.lookup "type" item,
+    hasText "id",
+    KM.lookup "status" item `elem` [Nothing, Just (String "completed")],
+    case kind of
+      "reasoning_deadline" -> timestamp "deadline" && hasText "reason"
+      "current_time_reminder" -> timestamp "current_time"
+      "clock_call" -> hasText "call_id"
+      "clock_call_output" -> hasText "call_id" && timestamp "output"
+      _ -> False =
+      Right ()
+  where
+    hasText key = case KM.lookup key item of
+      Just (String t) -> not (Text.null (Text.strip t))
+      _ -> False
+    timestamp key = case KM.lookup key item of
+      Just (String t) -> isJust (iso8601ParseM (Text.unpack t) :: Maybe UTCTime)
+      _ -> False
+validateTimingItem _ = Left "Malformed Responses timing item"
+
+-- | A hosted result answers an earlier hosted call, at most once.
+-- Regular item IDs are checked by the caller across the entire sequence.
+validateTimingSequence :: (Foldable f) => f Value -> Either Text ()
+validateTimingSequence items = () <$ foldM step (Set.empty, Set.empty) items
+  where
+    step (calls, results) (Object item)
+      | Just (String call) <- KM.lookup "call_id" item =
+          case KM.lookup "type" item of
+            Just (String "clock_call")
+              | Set.member call calls -> Left "Responses repeated hosted clock call ID"
+              | otherwise -> Right (Set.insert call calls, results)
+            Just (String "clock_call_output")
+              | not (Set.member call calls) || Set.member call results -> Left "Responses hosted clock result requires a matching unanswered clock call"
+              | otherwise -> Right (calls, Set.insert call results)
+            _ -> Right (calls, results)
+    step state _ = Right state
 
 -- | Validate the original item against the visible text or dispatched tool
 -- call without re-encoding the provider's fields. A message can contain

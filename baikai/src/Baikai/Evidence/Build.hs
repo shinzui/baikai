@@ -66,7 +66,7 @@ import Baikai.Evidence
 import Baikai.Model (Model)
 import Baikai.Options (Options)
 import Baikai.Prelude
-import Baikai.ThinkingLevel (renderThinkingLevel)
+import Baikai.ThinkingLevel (ThinkingLevel (ThinkingPersistent), renderThinkingLevel)
 import Baikai.Url qualified as Url
 import Control.Exception (SomeException, displayException)
 import Data.Aeson qualified as Aeson
@@ -403,6 +403,10 @@ describeAdjustment = \case
     renderThinkingLevel lvl
       <> " would send no effort field at all, so the request is indistinguishable on the wire \
          \from the provider's own default"
+  ThinkingDroppedUnsupportedModel ThinkingPersistent ->
+    "the model does not advertise persistent reasoning support"
+  ThinkingDroppedUnsupportedHost ThinkingPersistent ->
+    "the transport does not support persistent reasoning"
   ThinkingDroppedUnsupportedModel lvl ->
     renderThinkingLevel lvl
       <> " would be dropped entirely, because this model does not advertise reasoning support"

@@ -3,7 +3,7 @@
 -- | Provider-agnostic reasoning-effort preference.
 --
 -- Each provider maps the value to its own primitive. The canonical
--- rendering spans @none@ through @max@, while provider boundaries
+-- rendering includes fixed levels and @persistent@, while provider boundaries
 -- may preserve, translate, or clamp values according to their APIs.
 -- 'thinkingTokenBudget' provides the recommended budget for
 -- token-based providers.
@@ -20,10 +20,8 @@ import Data.Text (Text)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
 
--- | Provider-neutral reasoning-effort buckets, ordered from least to
--- most effort. Coarse enough that callers do not need to learn each
--- provider's vocabulary, fine enough to influence behaviour in a
--- meaningful way.
+-- | Provider-neutral reasoning preference. Fixed levels run from least to
+-- most effort. Persistent reasoning is a distinct provider mode.
 data ThinkingLevel
   = -- | Ask for no reasoning at all. This is not the same as leaving
     -- 'Baikai.Options.thinking' at 'Nothing': that sends nothing and
@@ -42,6 +40,9 @@ data ThinkingLevel
   | ThinkingHigh
   | ThinkingXHigh
   | ThinkingMax
+  | -- | Opt into provider-managed persistent reasoning. Ordering is meaningful
+    -- only among the fixed levels.
+    ThinkingPersistent
   deriving stock (Eq, Ord, Show, Generic)
   deriving anyclass (FromJSON, ToJSON)
 
@@ -55,6 +56,7 @@ renderThinkingLevel = \case
   ThinkingHigh -> "high"
   ThinkingXHigh -> "xhigh"
   ThinkingMax -> "max"
+  ThinkingPersistent -> "persistent"
 
 -- | The inverse of 'renderThinkingLevel': parse a canonical level name.
 --
@@ -70,11 +72,12 @@ parseThinkingLevel = \case
   "high" -> Just ThinkingHigh
   "xhigh" -> Just ThinkingXHigh
   "max" -> Just ThinkingMax
+  "persistent" -> Just ThinkingPersistent
   _ -> Nothing
 
 -- | Recommended token budget for providers that take an explicit
 -- count (Anthropic's @thinking.budget_tokens@). 'ThinkingNone' asks
--- for no budget, so it is @0@; no provider sends a budget for it.
+-- for no budget. It and @ThinkingPersistent@ return @0@ as a sentinel.
 thinkingTokenBudget :: ThinkingLevel -> Natural
 thinkingTokenBudget = \case
   ThinkingNone -> 0
@@ -84,3 +87,4 @@ thinkingTokenBudget = \case
   ThinkingHigh -> 16384
   ThinkingXHigh -> 24576
   ThinkingMax -> 32768
+  ThinkingPersistent -> 0

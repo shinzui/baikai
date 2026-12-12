@@ -97,7 +97,7 @@ where
 
 import Baikai.Evidence (ModelCallEvidence)
 import Baikai.Prelude
-import Baikai.ThinkingLevel (ThinkingLevel)
+import Baikai.ThinkingLevel (ThinkingLevel, renderThinkingLevel)
 import Data.ByteString (ByteString)
 import Data.Text qualified as Text
 import Data.Time.Clock (NominalDiffTime)
@@ -756,6 +756,8 @@ data AgentRenderError
     UnsupportedCapability !AgentProvider !AgentCapability !Text
   | -- | The provider cannot honor a tool allow-list, and why.
     UnsupportedToolRestriction !AgentProvider !Text
+  | -- | The provider cannot honor the requested reasoning effort.
+    UnsupportedEffort !AgentProvider !ThinkingLevel
   | -- | The general case: this provider cannot honor the requested
     -- safety policy, and why. It carries no capability, so it also
     -- serves surfaces whose safety vocabulary has no capability
@@ -785,6 +787,8 @@ renderAgentRenderError (UnsupportedToolRestriction p why) =
   renderAgentProvider p
     <> " cannot express the requested tool restriction: "
     <> why
+renderAgentRenderError (UnsupportedEffort p level) =
+  renderAgentProvider p <> " does not support reasoning effort " <> renderThinkingLevel level
 renderAgentRenderError (SafetyNotExpressible p why) =
   renderAgentProvider p
     <> " cannot honor the requested safety policy: "

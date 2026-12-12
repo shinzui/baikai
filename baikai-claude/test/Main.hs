@@ -22,7 +22,7 @@ import Claude.Messages qualified as Messages
 import CliCancellationSpec qualified
 import CliEvidenceSpec qualified
 import Contract (assertErrorContract)
-import Control.Exception (bracket)
+import Control.Exception (bracket, try)
 import Control.Lens ((&), (.~), (^.))
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Char8 qualified as BS8
@@ -69,6 +69,7 @@ main =
         agentBlankModelTest,
         agentSessionPersistenceTest,
         agentProviderGuardTest,
+        persistentRefusalTest,
         agentKeiroFixtureTest,
         batchCommandRenderingTest,
         batchEffortRenderingTests,
@@ -564,6 +565,28 @@ strictEvidenceTests =
         translation of
         [ThinkingWouldDowngrade [reported]] -> reported @?= expected
         other -> assertFailure ("expected one downgrade refusal, got: " <> show other)
+
+persistentRefusalTest :: TestTree
+persistentRefusalTest =
+  testCase "Claude Code refuses persistent in batch, interactive and unattended paths" $ do
+    let level = Just ThinkingPersistent
+        refusal = Left (UnsupportedEffort AgentClaude ThinkingPersistent)
+        req = agentRunRequest AgentClaude "." "prompt" & #effort .~ level
+        launch = interactiveLaunchRequest "prompt" & #effort .~ level
+        cfg = ClaudeCli.defaultClaudeCliConfig & #executable .~ "/missing/baikai-claude-test"
+        m = emptyModel & #api .~ AnthropicMessagesCli
+        options = emptyOptions & #thinking .~ level
+        strict = options & #evidence .~ Just (evidenceRequest "persistent" & #strictness .~ EvidenceRequired EvidenceRequestedOnly)
+    ClaudeAgent.claudeAgentCommand ClaudeAgent.defaultClaudeAgentConfig req @?= refusal
+    claudeInteractiveCommand defaultClaudeInteractiveConfig launch @?= Left (UnsupportedEffort AgentClaude ThinkingPersistent)
+    reg <- newProviderRegistryFrom [ClaudeCli.claudeCliProvider cfg]
+    ordinary <- try (completeRequestWith reg m emptyContext options)
+    case ordinary of
+      Left (err :: BaikaiError) -> err ^. #category @?= InvalidRequest
+      Right _ -> assertFailure "persistent reached Claude Code"
+    checked <- completeRequestWith reg m emptyContext strict
+    fmap (^. #category) (responseError checked) @?= Just InvalidRequest
+    ClaudeCli.claudeCliThinking options ^. #mode @?= ThinkingModeUnsupported
 
 agentProviderGuardTest :: TestTree
 agentProviderGuardTest =

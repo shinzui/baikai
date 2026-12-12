@@ -22,7 +22,7 @@ requires:
 evidence:
   - kind: test
     resource: baikai/test/ThinkingLevelSpec.hs
-    proves: "The canonical seven-level vocabulary and its rendering."
+    proves: "Parsing and rendering of the seven fixed levels and the persistent preference."
   - kind: test
     resource: baikai-claude/test/ThinkingSpec.hs
     proves: "How a level becomes an Anthropic thinking budget, including the manual-versus-adaptive model split and the budget-versus-output-ceiling interaction."
@@ -65,6 +65,18 @@ dispatch](unified-provider-calls.md).
 ```haskell
 let opts = emptyOptions & #thinking .~ Just ThinkingHigh
 completeRequest model ctx opts
+```
+
+Astra 6.3 on OpenAI Responses also accepts the opt-in `ThinkingPersistent`
+mode. Baikai sends the fixed 24-hour deadline and hosted clock, and keeps the
+provider's timing items through tool continuations. Codex forwards the word
+`persistent` for installations and accounts that support it. Claude and OpenAI
+Chat refuse the mode locally. Local timeouts and tool-loop limits still apply,
+and longer runs can consume more billable tokens.
+
+```haskell
+let opts = emptyOptions & #thinking .~ Just ThinkingPersistent
+completeRequest openai_gpt_6_3_astra ctx opts
 ```
 
 ## Limits

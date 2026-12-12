@@ -63,6 +63,9 @@ claudeInteractiveCommand ::
   InteractiveLaunchRequest ->
   Either AgentRenderError (FilePath, [String])
 claudeInteractiveCommand cfg req = do
+  case req ^. #effort of
+    Just ThinkingPersistent -> Left (UnsupportedEffort AgentClaude ThinkingPersistent)
+    _ -> pure ()
   safety <- safetyArgs req
   pure
     ( cfg ^. #executable,

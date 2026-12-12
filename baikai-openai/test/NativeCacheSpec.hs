@@ -38,8 +38,8 @@ tests =
         forM_ [(272000, 17 / 250), (272001, 272001 / 2000000)] $ \(count, expected) -> do
           let u = observeBilling [BillingServiceTier "default"] (zeroUsage & #cacheWriteTokens .~ count & #totalTokens .~ count)
           (Cache.cacheCost (Just CacheRetentionLong) m u).usd @?= expected,
-      testCase "GPT-6.2 Standard cache duration rates use the full input tier" $
-        forM_ [(Models.openai_gpt_6_2_astra, 8, 40, 0.4, 10, 20), (Models.openai_gpt_6_2_sol, 2, 10, 0.1, 2.5, 5)] $ \(m, input, output, readRate, shortRate, longRate) ->
+      testCase "GPT-6.2 and GPT-6.3 Standard cache duration rates use the full input tier" $
+        forM_ [(Models.openai_gpt_6_2_astra, 8, 40, 0.4, 10, 20), (Models.openai_gpt_6_3_astra, 8, 40, 0.4, 10, 20), (Models.openai_gpt_6_2_sol, 2, 10, 0.1, 2.5, 5)] $ \(m, input, output, readRate, shortRate, longRate) ->
           forM_ [(CacheRetentionShort, shortRate), (CacheRetentionLong, longRate)] $ \(duration, writeRate) ->
             forM_ [(272000, 1, 1), (272001, 2, 1.5)] $ \(totalInput, inputFactor, outputFactor) -> do
               let payload = object ["input_tokens" .= (totalInput :: Int), "output_tokens" .= (100 :: Int), "input_tokens_details" .= object ["cached_tokens" .= (1000 :: Int), "cache_write_tokens" .= (2000 :: Int)]]

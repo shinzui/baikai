@@ -95,6 +95,7 @@ main =
         agentProviderGuardTest,
         batchCommandRenderingTest,
         batchEffortRenderingTest,
+        persistentBatchCommandTest,
         batchSystemPromptTest,
         stderrFloodTest,
         usageMappingTests,
@@ -417,7 +418,8 @@ agentEffortRenderingTests =
           ("medium", ThinkingMedium, "medium"),
           ("high", ThinkingHigh, "high"),
           ("xhigh", ThinkingXHigh, "xhigh"),
-          ("max", ThinkingMax, "max")
+          ("max", ThinkingMax, "max"),
+          ("persistent", ThinkingPersistent, "persistent")
         ]
     ]
 
@@ -543,7 +545,8 @@ agentThinkingTranslationTests =
                 ThinkingMedium,
                 ThinkingHigh,
                 ThinkingXHigh,
-                ThinkingMax
+                ThinkingMax,
+                ThinkingPersistent
               ]
           ]
     )
@@ -796,11 +799,11 @@ effortRenderingTests =
   testGroup
     "renders interactive reasoning effort"
     [ testCase name $ do
-        let req = interactiveLaunchRequest "prompt" & #effort .~ Just level
+        let req = interactiveLaunchRequest "prompt" & #effort .~ Just level & #modelId .~ Just "gpt-6.3-astra"
         codexInteractiveCommand defaultCodexInteractiveConfig req
           @?= Right
             ( "codex",
-              ["-c", "model_reasoning_effort=" <> expected, "--", "prompt"]
+              ["--model", "gpt-6.3-astra", "-c", "model_reasoning_effort=" <> expected, "--", "prompt"]
             )
     | (name, level, expected) <-
         [ ("none", ThinkingNone, "none"),
@@ -809,7 +812,8 @@ effortRenderingTests =
           ("medium", ThinkingMedium, "medium"),
           ("high", ThinkingHigh, "high"),
           ("xhigh", ThinkingXHigh, "xhigh"),
-          ("max", ThinkingMax, "max")
+          ("max", ThinkingMax, "max"),
+          ("persistent", ThinkingPersistent, "persistent")
         ]
     ]
 
@@ -855,6 +859,14 @@ batchEffortRenderingTest =
               "ping"
             ]
           )
+
+persistentBatchCommandTest :: TestTree
+persistentBatchCommandTest =
+  testCase "Astra persistent batch overrides model and effort before the prompt" $ do
+    let m = emptyModel & #modelId .~ "gpt-6.3-astra" & #api .~ OpenAICompletionsCli
+        opts = emptyOptions & #thinking .~ Just ThinkingPersistent
+    snd (CodexCli.codexCliCommand CodexCli.defaultCodexCliConfig m (contextOf [user "ping"]) opts)
+      @?= ["exec", "--model", "gpt-6.3-astra", "--json", "--skip-git-repo-check", "--ephemeral", "-c", "model_reasoning_effort=persistent", "--", "ping"]
 
 batchSystemPromptTest :: TestTree
 batchSystemPromptTest =

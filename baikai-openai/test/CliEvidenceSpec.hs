@@ -152,7 +152,8 @@ everyLevelSurvivesTest =
           ThinkingMedium,
           ThinkingHigh,
           ThinkingXHigh,
-          ThinkingMax
+          ThinkingMax,
+          ThinkingPersistent
         ]
     ]
 

@@ -1,19 +1,32 @@
 module HookEvidenceSpec (tests) where
 
+import Baikai
+import Baikai.Agent (AgentProvider (AgentCodex), agentRunRequest)
+import Baikai.Provider.OpenAI.Agent qualified as Agent
+import Baikai.Provider.OpenAI.Cli qualified as Cli
 import Baikai.Provider.OpenAI.HookEvidence
+import Baikai.Provider.OpenAI.ReviewedHooks (CodexHookTurn (..), parseCodexHooks)
+import CliProcessFixture (writeExecutable)
+import Control.Lens ((&), (.~))
+import Control.Monad (forM_)
 import Data.Aeson (Value (Bool, Object, String), object, (.=))
+import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
+import Data.ByteString.Char8 qualified as BS
 import Data.Either (isLeft)
 import Data.Text (Text)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 tests :: TestTree
 tests =
   testGroup
     "app-server pre-tool evidence"
-    [ testCase "check the reviewed gate within the thread's inventory" $
+    [ reviewedPersistent,
+      testCase "check the reviewed gate within the thread's inventory" $
         verify (inventory [gate]) @?= Right (),
       testCase "missing, duplicate and partial inventories fail" $ do
         assertBool "missing" (isLeft (verify (inventory [])))
@@ -64,4 +77,54 @@ tests =
       object
         [ "method" .= ("hook/completed" :: Text),
           "params" .= object ["threadId" .= ("t" :: Text), "turnId" .= ("u" :: Text), "run" .= object ["id" .= ("r" :: Text), "eventName" .= event, "status" .= status]]
+        ]
+
+reviewedPersistent :: TestTree
+reviewedPersistent = testCase "both reviewed paths send the Astra model and persistent effort" $
+  withSystemTempDirectory "baikai-reviewed-persistent" $ \dir -> do
+    let capture = dir </> "rpc.jsonl"
+    exe <- writeExecutable dir "codex" fakeServer
+    hooks <-
+      either (assertFailure . show) pure $
+        parseCodexHooks "{\"hooks\":{\"PreToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"gate\"}]}]}}"
+    let cfg = Agent.defaultCodexAgentConfig & #executable .~ exe
+        req = agentRunRequest AgentCodex dir "run" & #modelId .~ Just "gpt-6.3-astra" & #effort .~ Just ThinkingPersistent
+        cliCfg = Cli.defaultCodexCliConfig & #executable .~ exe & #workingDir .~ Just dir
+        model = emptyModel & #modelId .~ "gpt-6.3-astra" & #api .~ OpenAICompletionsCli
+        opts = emptyOptions & #thinking .~ Just ThinkingPersistent
+    unattended <- Agent.runCodexAgentWithHooks cfg req hooks
+    batch <- Cli.withReviewedCodexCli cliCfg model [] hooks $ \session ->
+      Cli.completeReviewedCodexCli session (contextOf [user "run"]) opts
+    forM_ [unattended, batch >>= id] $ \result ->
+      result @?= Right (CodexHookTurn "done" [CodexPreToolUse "t" "u" "r" Blocked])
+    frames <- BS.lines <$> BS.readFile capture
+    requests <- traverse (either assertFailure pure . Aeson.eitherDecodeStrict') frames
+    let parameters methodName key =
+          [ KeyMap.lookup key params
+          | Object msg <- requests,
+            KeyMap.lookup "method" msg == Just (String methodName),
+            Just (Object params) <- [KeyMap.lookup "params" msg]
+          ]
+    parameters "thread/start" "model" @?= replicate 2 (Just (String "gpt-6.3-astra"))
+    parameters "turn/start" "effort" @?= replicate 2 (Just (String "persistent"))
+  where
+    fakeServer =
+      unlines
+        [ "#!/bin/sh",
+          "while IFS= read -r line; do",
+          "  printf '%s\\n' \"$line\" >> rpc.jsonl",
+          "  case \"$line\" in",
+          "    *\"\\\"method\\\":\\\"initialize\\\"\"*) echo '{\"id\":1,\"result\":{}}' ;;",
+          "    *\"thread/start\"*)",
+          "      sandbox=readOnly",
+          "      case \"$line\" in *workspace-write*) sandbox=workspaceWrite ;; esac",
+          "      printf '{\"id\":2,\"result\":{\"thread\":{\"id\":\"t\"},\"approvalPolicy\":\"never\",\"sandbox\":{\"type\":\"%s\"}}}\\n' \"$sandbox\" ;;",
+          "    *\"hooks/list\"*) echo '{\"id\":3,\"result\":{\"data\":[{\"warnings\":[],\"errors\":[],\"hooks\":[{\"key\":\"gate\",\"currentHash\":\"digest\",\"source\":\"sessionFlags\",\"eventName\":\"preToolUse\",\"handlerType\":\"command\",\"trustStatus\":\"trusted\",\"enabled\":true,\"async\":false,\"command\":\"gate\",\"timeoutSec\":5}]}]}}' ;;",
+          "    *\"turn/start\"*)",
+          "      echo '{\"id\":4,\"result\":{\"turn\":{\"id\":\"u\"}}}'",
+          "      echo '{\"method\":\"hook/started\",\"params\":{\"threadId\":\"t\",\"turnId\":\"u\",\"run\":{\"id\":\"r\",\"eventName\":\"preToolUse\"}}}'",
+          "      echo '{\"method\":\"hook/completed\",\"params\":{\"threadId\":\"t\",\"turnId\":\"u\",\"run\":{\"id\":\"r\",\"eventName\":\"preToolUse\",\"status\":\"blocked\"}}}'",
+          "      echo '{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t\",\"turn\":{\"id\":\"u\",\"status\":\"completed\",\"items\":[{\"type\":\"agentMessage\",\"text\":\"done\"}]}}}' ;;",
+          "  esac",
+          "done"
         ]

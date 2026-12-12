@@ -29,6 +29,14 @@ tests =
             let u = U.zeroUsage & #inputTokens .~ (n - 2000) & #cacheReadTokens .~ 1000 & #cacheWriteTokens .~ 1000 & #outputTokens .~ 100
             resolveRates Nothing m u @?= Right expected
             (computeCost m u).usd @?= (fromIntegral (n - 2000) * expected.inputCost + 1000 * expected.cacheReadCost + 1000 * expected.cacheWriteCost + 100 * expected.outputCost) / 1000000,
+      testCase "GPT-6.3 Astra applies Standard rates to all tokens at the cache-inclusive tier boundary" $ do
+        let m = Models.openai_gpt_6_3_astra
+            atThreshold = U.zeroUsage & #inputTokens .~ 270000 & #cacheReadTokens .~ 1000 & #cacheWriteTokens .~ 1000
+            aboveThreshold = atThreshold & #cacheWriteTokens .~ 1001
+        resolveRates (Just CacheRetentionShort) m atThreshold @?= Right (M.ModelCost 8 40 (2 / 5) 10)
+        resolveRates (Just CacheRetentionLong) m atThreshold @?= Right (M.ModelCost 8 40 (2 / 5) 20)
+        resolveRates (Just CacheRetentionShort) m aboveThreshold @?= Right (M.ModelCost 16 60 (4 / 5) 20)
+        resolveRates (Just CacheRetentionLong) m aboveThreshold @?= Right (M.ModelCost 16 60 (4 / 5) 40),
       testCase "GPT-6.1 Terra selects the published cache duration and prompt-length rates" $ do
         let m = Models.openai_gpt_6_1_terra
             atThreshold = U.zeroUsage & #inputTokens .~ 270000 & #cacheReadTokens .~ 1000 & #cacheWriteTokens .~ 1000

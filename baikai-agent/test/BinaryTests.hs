@@ -48,6 +48,7 @@ binaryTests =
     "the built baikai binary"
     [ reportsTheThreadedRuntimeTest,
       timesOutAHungAgentTest,
+      persistentCodexTest,
       writesUtf8UnderCLocaleTest
     ]
 
@@ -212,6 +213,56 @@ captureJob jobName executable workspace deadline =
       "  }",
       "}"
     ]
+
+persistentCodexTest :: TestTree
+persistentCodexTest =
+  testCase "Astra Codex job sends persistent once with its prompt on stdin" $
+    withSystemTempDirectory "baikai-agent-persistent" $ \dir -> do
+      exe <- builtBaikai
+      let workspace = dir </> "workspace"
+          configPath = dir </> "agents.kdl"
+          stub = dir </> "codex"
+          argvPath = dir </> "argv"
+          stdinPath = dir </> "stdin"
+      createDirectoryIfMissing True workspace
+      writeExecutable stub (Text.unlines ["#!/bin/sh", "if [ \"$HANG_PERSISTENT\" = yes ]; then sleep 120; fi", "printf '%s\\n' \"$@\" > \"$CAPTURE_ARGV\"", "cat > \"$CAPTURE_STDIN\""])
+      writeFile configPath $
+        unlines
+          [ "jobs {",
+            "  astra {",
+            "    provider \"codex\"",
+            "    executable \"" <> stub <> "\"",
+            "    working-dir \"" <> workspace <> "\"",
+            "    model \"gpt-6.3-astra\"",
+            "    effort \"persistent\"",
+            "    output \"capture\"",
+            "    timeout \"3s\"",
+            "    safety { capability \"read-only\" }",
+            "  }",
+            "}"
+          ]
+      (code, _, err) <-
+        runBaikai
+          exe
+          ["agent", "run", "astra", "--prompt", "test prompt", "--user-config", configPath]
+          [("CAPTURE_ARGV", argvPath), ("CAPTURE_STDIN", stdinPath)]
+          workspace
+      assertBool (BS8.unpack err) (code == ExitSuccess)
+      args <- lines <$> readFile argvPath
+      let after arg = [v | (k, v) <- zip args (drop 1 args), k == arg]
+      after "--model" @?= ["gpt-6.3-astra"]
+      after "-c" @?= ["model_reasoning_effort=persistent"]
+      readFile stdinPath >>= (@?= "test prompt")
+      slow <-
+        Timeout.timeout 15000000 $
+          runBaikai
+            exe
+            ["agent", "run", "astra", "--prompt", "test prompt", "--user-config", configPath]
+            [("HANG_PERSISTENT", "yes")]
+            workspace
+      case slow of
+        Just (exitCode, _, _) -> exitCode @?= ExitFailure 75
+        Nothing -> assertFailure "persistent job did not honor its timeout"
 
 timesOutAHungAgentTest :: TestTree
 timesOutAHungAgentTest =

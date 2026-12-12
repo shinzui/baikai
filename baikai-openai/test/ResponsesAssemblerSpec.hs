@@ -10,6 +10,7 @@ import Baikai.Stream.Event qualified as E
 import Control.Monad (foldM)
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson.Key (Key)
+import Data.Aeson.KeyMap qualified as KM
 import Data.Text (Text)
 import Data.Vector qualified as V
 import Test.Tasty (TestTree, testGroup)
@@ -101,6 +102,24 @@ tests =
         let raw = object ["id" .= ("r" :: Text), "model" .= ("observed" :: Text), "output" .= [message "ok"], "usage" .= object ["input_tokens" .= (20 :: Int), "input_tokens_details" .= object ["cached_tokens" .= (10 :: Int)]]]
         (s, _) <- run [frame "response.completed" ["response" .= raw]]
         A.observedResponse s @?= Just raw,
+      testCase "timing items stay opaque with streamed and final-only snapshots" $ do
+        let deadline = object ["type" .= String "reasoning_deadline", "id" .= String "rd", "deadline" .= String "2026-12-12T18:00:00Z", "reason" .= String "activated"]
+            finalDeadline = case deadline of Object o -> Object (KM.insert "extension" (Bool True) o); _ -> deadline
+            replay raw = C.AssistantReplay (C.OutputItemReplay OpenAIResponses "configured-model" raw)
+        (s, events) <- run [added 0 deadline, itemDone 0 deadline, added 1 hostClock, itemDone 1 hostClock, completed [finalDeadline, hostClock, hostResult, message "done"]]
+        A.terminalReason s @?= Just Stop
+        A.assembledContent s @?= V.fromList [replay finalDeadline, replay hostClock, replay hostResult, C.AssistantText (C.TextContent "done")]
+        events @?= [E.TextStart (E.IndexPayload 3), E.TextDelta (E.DeltaPayload 3 "done"), E.TextEnd (E.BlockEndPayload 3 "done")]
+        (partial, _) <- run [itemDone 0 deadline, added 1 hostClock]
+        let (closed, closes) = A.closePartial partial
+        A.assembledContent closed @?= V.singleton (replay deadline)
+        closes @?= [],
+      testCase "timing snapshots reject malformed data, duplicate IDs and orphan or repeated clock results" $ do
+        let invalidTime = object ["type" .= String "current_time_reminder", "id" .= String "ct", "current_time" .= String "tomorrow"]
+            duplicateResult = object ["type" .= String "clock_call_output", "id" .= String "output_2", "call_id" .= String "host", "output" .= String "2026-12-11T18:01:00Z"]
+        mapM_
+          (\items -> rejects (completed items) (A.emptyAssembler "m"))
+          [[invalidTime], [hostClock, hostClock], [hostResult], [hostResult, hostClock], [hostClock, hostResult, duplicateResult]],
       testCase "duplicate call IDs cannot masquerade as separate tool calls" $ do
         (s, _) <- run [added 0 (call "item_a" "same_call" "" "in_progress")]
         rejects (added 1 (call "item_b" "same_call" "" "in_progress")) s
@@ -160,3 +179,7 @@ replayedCall ident cid key n raw =
   C.withOutputItemReplay
     (C.OutputItemReplay OpenAIResponses "configured-model" (call ident cid raw "completed"))
     (C.AssistantToolCall (C.ToolCall cid "lookup" (object [key .= n])))
+
+hostClock, hostResult :: Value
+hostClock = object ["type" .= String "clock_call", "id" .= String "clock", "call_id" .= String "host"]
+hostResult = object ["type" .= String "clock_call_output", "id" .= String "output", "call_id" .= String "host", "output" .= String "2026-12-11T18:01:00Z"]

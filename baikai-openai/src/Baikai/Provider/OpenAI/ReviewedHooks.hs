@@ -236,7 +236,7 @@ runReviewedCodexTurn (ReviewedCodexThread rpc thread once) prompt effort schema 
   available <- tryTakeMVar once
   unless (available == Just ()) (policyError "This reviewed Codex thread has already started a turn.")
   let input = [object ["type" .= ("text" :: Text), "text" .= prompt, "text_elements" .= ([] :: [Value])]]
-      params = object ["threadId" .= thread, "input" .= input, "effort" .= effort, "outputSchema" .= schema]
+      params = object (["threadId" .= thread, "input" .= input, "outputSchema" .= schema] <> ["effort" .= value | Just value <- [effort]])
   (turn, pending) <- beginTurn params
   collect turn Set.empty [] pending
   where
@@ -396,14 +396,14 @@ startThread rpc cwd capability model dirs (CodexHooks hooks _) = do
                ]
   result <-
     rpcRequest rpc "thread/start" $
-      object
+      object $
         [ "cwd" .= cwd,
           "ephemeral" .= True,
           "sandbox" .= (sandbox :: Text),
           "approvalPolicy" .= ("never" :: Text),
-          "model" .= model,
           "config" .= config
         ]
+          <> ["model" .= selected | Just selected <- [Text.strip <$> model], not (Text.null selected)]
   (thread, actualRoots) <- parseOrFail checkThread result
   canonicalRoots <- if wantsExtraRoots then traverse canonicalizePath actualRoots else pure []
   unless (all (`elem` canonicalRoots) requestedRoots) $

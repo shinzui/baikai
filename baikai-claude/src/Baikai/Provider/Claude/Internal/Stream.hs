@@ -211,7 +211,7 @@ resolvedBaseUrl m = case m ^. #baseUrl of
 prepareCall ::
   Model -> Context -> Options -> IO (Either BaikaiError ClaudeCall)
 prepareCall m ctx opts
-  | Left e <- Context.refuseAssistantDataHistory ctx = pure (Left e)
+  | Left e <- (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx) = pure (Left e)
   | otherwise = do
       case mapRequest m ctx opts of
         Left e -> pure (Left (invalidRequest e))

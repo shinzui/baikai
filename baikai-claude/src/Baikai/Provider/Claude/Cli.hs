@@ -51,7 +51,7 @@ import Baikai.Api (Api (..))
 import Baikai.Content (AssistantContent (..), TextContent (..))
 import Baikai.Context (Context)
 import Baikai.Context qualified as Context
-import Baikai.Error (BaikaiError, decodeError, processError, providerError)
+import Baikai.Error (BaikaiError, decodeError, invalidRequest, processError, providerError)
 import Baikai.Evidence qualified as Ev
 import Baikai.Evidence.Build qualified as Build
 import Baikai.Message (AssistantPayload (..))
@@ -68,7 +68,7 @@ import Baikai.Response qualified as Resp
 import Baikai.ResponseFormat (ResponseFormat (..), declaredStructuredOutput)
 import Baikai.StopReason (StopReason (..))
 import Baikai.Stream (liftCompleteToStream)
-import Baikai.ThinkingLevel (ThinkingLevel (ThinkingMinimal, ThinkingNone), renderThinkingLevel)
+import Baikai.ThinkingLevel (ThinkingLevel (ThinkingMinimal, ThinkingNone, ThinkingPersistent), renderThinkingLevel)
 import Baikai.Usage (Usage, zeroUsage)
 import Control.Exception (SomeException, displayException, fromException)
 import Control.Exception qualified
@@ -178,6 +178,7 @@ structuredBody r = case r ^. #structuredOutput of
 effortArgs :: Options -> [String]
 effortArgs opts = case opts ^. #thinking of
   Nothing -> []
+  Just ThinkingPersistent -> []
   Just lvl -> ["--effort", Text.unpack (claudeEffortValue lvl)]
 
 claudeEffortValue :: ThinkingLevel -> Text
@@ -199,6 +200,8 @@ claudeEffortValue lvl = renderThinkingLevel lvl
 claudeCliThinking :: Options -> Ev.ThinkingTranslation
 claudeCliThinking opts = case opts ^. #thinking of
   Nothing -> Ev.noThinkingRequested
+  Just ThinkingPersistent ->
+    Ev.noThinkingRequested {Ev.requested = Just ThinkingPersistent, Ev.mode = Ev.ThinkingModeUnsupported, Ev.adjustments = [Ev.ThinkingDroppedUnsupportedHost ThinkingPersistent]}
   Just lvl ->
     let wire = claudeEffortValue lvl
      in Ev.ThinkingTranslation
@@ -223,7 +226,10 @@ modelArgs m = case Text.strip (m ^. #modelId) of
 
 runClaudeCli :: ClaudeCliConfig -> Model -> Context -> Options -> IO Resp.Response
 runClaudeCli cfg m ctx opts = do
-  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx)
+  case opts ^. #thinking of
+    Just ThinkingPersistent -> Control.Exception.throwIO (invalidRequest "Claude Code does not support persistent reasoning")
+    _ -> pure ()
+  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx)
   let (exe, args) = claudeCliCommand cfg m ctx opts
   start <- getCurrentTime
   executed <-

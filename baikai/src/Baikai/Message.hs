@@ -99,8 +99,8 @@ data UserPayload = UserPayload
   deriving anyclass (ToJSON)
 
 -- | Model output: the assistant content blocks ('AssistantText',
--- 'AssistantThinking', 'AssistantToolCall'), the call's 'Usage' (which
--- embeds 'Cost' in-place), the reported 'StopReason', an optional
+-- 'AssistantThinking', 'AssistantToolCall', and opaque replay), the call's
+-- 'Usage' (which embeds 'Cost' in-place), the reported 'StopReason', an optional
 -- 'errorMessage' (failure text or a non-fatal provider diagnostic;
 -- use 'stopReason'/'Response.errorInfo' to detect failures), and a
 -- optional creation timestamp.

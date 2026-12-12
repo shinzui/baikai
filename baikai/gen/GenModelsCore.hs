@@ -62,7 +62,7 @@ import Baikai.Compat
   )
 import Baikai.Model (InputModality (..))
 import Baikai.Model qualified as Model
-import Baikai.ThinkingLevel (parseThinkingLevel)
+import Baikai.ThinkingLevel (ThinkingLevel (ThinkingPersistent), parseThinkingLevel)
 import Data.Aeson (FromJSON (..), (.!=), (.:), (.:?))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Parser, typeMismatch)
@@ -86,13 +86,16 @@ data CatalogFile = CatalogFile
   }
 
 instance FromJSON CatalogFile where
-  parseJSON = Aeson.withObject "CatalogFile" $ \o ->
-    CatalogFile
-      <$> o .: "provider"
-      <*> o .: "baseUrl"
-      <*> (parseApi <$> o .: "api")
-      <*> o .: "compat"
-      <*> o .: "models"
+  parseJSON = Aeson.withObject "CatalogFile" $ \o -> do
+    catalog <-
+      CatalogFile
+        <$> o .: "provider"
+        <*> o .: "baseUrl"
+        <*> (parseApi <$> o .: "api")
+        <*> o .: "compat"
+        <*> o .: "models"
+    mapM_ (\entry -> validatePersistentCompat (maybe catalog.compat id (entryCompatOverride entry)) entry) catalog.models
+    pure catalog
 
 -- | A compat directive in the catalog. @"auto"@ defers to the
 -- provider's @baseUrl@-driven auto-detection (rendered as
@@ -120,20 +123,25 @@ instance FromJSON CatalogCompat where
           fail $ "CatalogCompat: unknown kind " <> show kind
     v -> typeMismatch "CatalogCompat (expected \"auto\" or {\"kind\": ...})" v
 
-parseResponsesCompat :: Aeson.Object -> Parser OpenAIResponsesCompat
-parseResponsesCompat o = do
-  let d = defaultOpenAIResponsesCompat
+parseFixedEfforts :: Aeson.Object -> Parser (Maybe [ThinkingLevel])
+parseFixedEfforts o = do
   raw <- o .:? "supportedReasoningEfforts"
   efforts <- traverse (traverse (\t -> maybe (fail "Unknown reasoning effort") pure (parseThinkingLevel t))) raw
   case efforts of
-    Just xs | null xs || xs /= sort (nub xs) -> fail "supportedReasoningEfforts must be nonempty, unique and ordered"
-    _ -> pure ()
+    Just xs | null xs || ThinkingPersistent `elem` xs || xs /= sort (nub xs) -> fail "supportedReasoningEfforts must be nonempty, unique, ordered fixed efforts"
+    _ -> pure efforts
+
+parseResponsesCompat :: Aeson.Object -> Parser OpenAIResponsesCompat
+parseResponsesCompat o = do
+  let d = defaultOpenAIResponsesCompat
+  efforts <- parseFixedEfforts o
   sampling <- o .:? "supportsSamplingParameters" .!= d.supportsSamplingParameters
   long <- o .:? "supportsLongCacheRetention" .!= d.supportsLongCacheRetention
   native <- o .:? "nativeCachePolicy"
   modern <- o .:? "supportsPromptCacheOptions" .!= d.supportsPromptCacheOptions
   prefix <- o .:? "systemPromptInInput" .!= d.systemPromptInInput
-  pure d {systemPromptInInput = prefix, nativeCachePolicy = native, supportedReasoningEfforts = efforts, supportsSamplingParameters = sampling, supportsLongCacheRetention = long, supportsPromptCacheOptions = modern}
+  persistent <- o .:? "supportsPersistentReasoning" .!= False
+  pure d {supportsPersistentReasoning = persistent, systemPromptInInput = prefix, nativeCachePolicy = native, supportedReasoningEfforts = efforts, supportsSamplingParameters = sampling, supportsLongCacheRetention = long, supportsPromptCacheOptions = modern}
 
 parseOpenAICompat :: Aeson.Object -> Parser OpenAICompletionsCompat
 parseOpenAICompat o = do
@@ -148,11 +156,7 @@ parseOpenAICompat o = do
   slcr <- o .:? "supportsLongCacheRetention" .!= d.supportsLongCacheRetention
   stc <- o .:? "supportsToolCalls" .!= d.supportsToolCalls
   ssp <- o .:? "supportsSamplingParameters" .!= d.supportsSamplingParameters
-  rawEfforts <- o .:? "supportedReasoningEfforts"
-  efforts <- traverse (traverse (\t -> maybe (fail "Unknown reasoning effort") pure (parseThinkingLevel t))) rawEfforts
-  case efforts of
-    Just xs | null xs || xs /= sort (nub xs) -> fail "supportedReasoningEfforts must be nonempty, unique and ordered"
-    _ -> pure ()
+  efforts <- parseFixedEfforts o
   pure
     d
       { nativeCachePolicy = native,
@@ -275,21 +279,30 @@ data ModelEntry = ModelEntry
   }
 
 instance FromJSON ModelEntry where
-  parseJSON = Aeson.withObject "ModelEntry" $ \o ->
-    ModelEntry
-      <$> o .: "id"
-      <*> o .: "name"
-      <*> o .:? "reasoning" .!= False
-      <*> (o .: "input" >>= traverse parseInputModality)
-      <*> o .:? "outputKind" .!= Model.GenerativeOutput
-      <*> o .: "cost"
-      <*> o .:? "fastModeCost"
-      <*> (o .:? "pricingPolicy" >>= traverse parsePricingPolicy)
-      <*> o .: "contextWindow"
-      <*> o .: "maxOutputTokens"
-      <*> o .:? "enabled" .!= True
-      <*> o .:? "compat"
-      <*> (fmap parseApi <$> o .:? "api")
+  parseJSON = Aeson.withObject "ModelEntry" $ \o -> do
+    entry <-
+      ModelEntry
+        <$> o .: "id"
+        <*> o .: "name"
+        <*> o .:? "reasoning" .!= False
+        <*> (o .: "input" >>= traverse parseInputModality)
+        <*> o .:? "outputKind" .!= Model.GenerativeOutput
+        <*> o .: "cost"
+        <*> o .:? "fastModeCost"
+        <*> (o .:? "pricingPolicy" >>= traverse parsePricingPolicy)
+        <*> o .: "contextWindow"
+        <*> o .: "maxOutputTokens"
+        <*> o .:? "enabled" .!= True
+        <*> o .:? "compat"
+        <*> (fmap parseApi <$> o .:? "api")
+    mapM_ (flip validatePersistentCompat entry) (entryCompatOverride entry)
+    pure entry
+
+validatePersistentCompat :: CatalogCompat -> ModelEntry -> Parser ()
+validatePersistentCompat (CatalogCompatResponses c) entry
+  | c.supportsPersistentReasoning && not (entryReasoning entry) =
+      fail "Persistent reasoning requires a reasoning model"
+validatePersistentCompat _ _ = pure ()
 
 parseInputModality :: Text -> Parser InputModality
 parseInputModality = \case
@@ -706,9 +719,10 @@ renderCompat = \case
       "              supportsSamplingParameters = " <> renderBool c.supportsSamplingParameters <> ",",
       "              supportsLongCacheRetention = " <> renderBool c.supportsLongCacheRetention <> ",",
       "              supportsPromptCacheOptions = " <> renderBool c.supportsPromptCacheOptions <> ",",
-      "              nativeCachePolicy = " <> renderNativeCache c.nativeCachePolicy <> if c.systemPromptInInput then "," else ""
+      "              nativeCachePolicy = " <> renderNativeCache c.nativeCachePolicy <> if c.systemPromptInInput || c.supportsPersistentReasoning then "," else ""
     ]
-      <> ["              systemPromptInInput = True" | c.systemPromptInInput]
+      <> ["              systemPromptInInput = True" <> if c.supportsPersistentReasoning then "," else "" | c.systemPromptInInput]
+      <> ["              supportsPersistentReasoning = True" | c.supportsPersistentReasoning]
       <> ["            }"]
   CatalogCompatAnthropic c ->
     [ "      compat =",

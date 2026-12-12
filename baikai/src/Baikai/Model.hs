@@ -60,6 +60,7 @@ import Baikai.Compat
     autoDetectAnthropicMessages,
     autoDetectOpenAICompletions,
     defaultOpenAIResponsesCompat,
+    supportsPersistentReasoning,
   )
 import Baikai.Header (HeaderName)
 import Control.Monad (unless)
@@ -241,8 +242,12 @@ data Model = Model
   deriving stock (Eq, Generic)
 
 instance FromJSON Model where
-  parseJSON = Aeson.withObject "Model" $ \o ->
-    Aeson.genericParseJSON Aeson.defaultOptions (Aeson.Object (if KM.member "outputKind" o then o else KM.insert "outputKind" (Aeson.String "generative") o))
+  parseJSON = Aeson.withObject "Model" $ \o -> do
+    m <- Aeson.genericParseJSON Aeson.defaultOptions (Aeson.Object (if KM.member "outputKind" o then o else KM.insert "outputKind" (Aeson.String "generative") o))
+    case compat m of
+      CompatOpenAIResponses c
+        | supportsPersistentReasoning c && not (reasoning m) -> fail "Persistent reasoning requires a reasoning model"
+      _ -> pure m
 
 -- | Rendered field by field rather than derived, so that the value of a
 -- credential-carrying header prints as 'Auth.redactedMarker'. A 'Model'

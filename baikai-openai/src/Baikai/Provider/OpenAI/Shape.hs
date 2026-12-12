@@ -181,6 +181,8 @@ injectEffort :: OpenAICompletionsCompat -> Bool -> Options -> Aeson.Value -> (Ae
 injectEffort compat modelReasons opts body =
   case thinking opts of
     Nothing -> (body, noThinkingRequested)
+    Just ThinkingPersistent ->
+      (body, noThinkingRequested {requested = Just ThinkingPersistent, mode = ThinkingModeUnsupported, adjustments = [ThinkingDroppedUnsupportedHost ThinkingPersistent]})
     Just lvl
       | not modelReasons ->
           ( body,
@@ -406,6 +408,7 @@ compatibleEffort = \case
   ThinkingHigh -> "high"
   ThinkingXHigh -> "high"
   ThinkingMax -> "high"
+  ThinkingPersistent -> "persistent"
 
 -- | Apply the already validated native plan. Only the initial instruction
 -- message can carry the prefix marker; all later history stays byte-for-byte.

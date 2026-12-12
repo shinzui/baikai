@@ -361,6 +361,25 @@ and `o3` for shutdown on 2026-12-11.
 tracks compile-time warnings and compatibility through removal.
 [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
 
+### GPT-6.3 Astra
+
+Select the `openai_gpt_6_3_astra` binding from `Baikai.Models.Generated` to
+use OpenAI Responses with text or images. Its context window is 1,050,000
+tokens with up to 128,000 output tokens. It supports function calling,
+structured outputs, and 30-minute and 12-hour prompt-cache writes. The fixed
+effort choices are `low`, `medium`, `high`, `xhigh` and `max`.
+[OpenAI model details and Standard rates](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+
+Set `Options.thinking` to `Just ThinkingPersistent` to give Astra up to
+24 hours to work toward one goal across tool calls. Keep tool choice automatic
+and preserve the original context and response items when replying to a
+function call. Baikai includes the hosted clock and carries the API's original
+deadline through saved history. Client timeouts, cancellation and tool-loop
+turn limits can end a run earlier. If OpenAI exhausts the deadline during a
+stream, Baikai returns `Length` with `reasoning_deadline_exceeded` and retains
+partial content and reported usage. Longer work can consume more billable tokens.
+[OpenAI persistent reasoning guide](https://developers.openai.com/api/docs/guides/persistent-reasoning)
+
 ### GPT-6.2 Astra and Sol
 
 Use `baikai 0.11.0.0` and `baikai-openai 0.7.4.0` for these bindings and
@@ -788,7 +807,7 @@ The batch `claude -p` and `codex exec` providers forward
 `Options.thinking` as the app's reasoning-effort flag: `claude -p`
 receives `--effort <level>` (mapping `none` and `minimal` to `low`, since the
 `claude` CLI has neither) and `codex exec` receives `-c
-model_reasoning_effort=<level>` for all seven levels. Leaving `thinking =
+model_reasoning_effort=<level>` for the fixed levels and `persistent`. Leaving `thinking =
 Nothing` emits no effort flag. Interactive Claude Code and Codex
 launches carry the same preference through
 `InteractiveLaunchRequest.effort`; see

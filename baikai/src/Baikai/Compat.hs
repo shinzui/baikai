@@ -48,7 +48,7 @@ module Baikai.Compat
     validateNativeCachePolicy,
 
     -- * OpenAI Responses compat
-    OpenAIResponsesCompat (supportedReasoningEfforts, supportsSamplingParameters, supportsLongCacheRetention, supportsPromptCacheOptions, systemPromptInInput, nativeCachePolicy),
+    OpenAIResponsesCompat (supportedReasoningEfforts, supportsSamplingParameters, supportsLongCacheRetention, supportsPromptCacheOptions, systemPromptInInput, nativeCachePolicy, supportsPersistentReasoning),
     defaultOpenAIResponsesCompat,
 
     -- * Anthropic Messages compat
@@ -252,7 +252,9 @@ data OpenAIResponsesCompat = OpenAIResponsesCompat
     supportsPromptCacheOptions :: !Bool,
     -- | Put the reusable system prompt at the head of Responses input.
     systemPromptInInput :: !Bool,
-    nativeCachePolicy :: !(Maybe NativeCachePolicy)
+    nativeCachePolicy :: !(Maybe NativeCachePolicy),
+    -- | Accept the persistent deadline and hosted clock on Responses.
+    supportsPersistentReasoning :: !Bool
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON)
@@ -265,7 +267,8 @@ defaultOpenAIResponsesCompat =
       supportsLongCacheRetention = True,
       supportsPromptCacheOptions = False,
       systemPromptInInput = False,
-      nativeCachePolicy = Nothing
+      nativeCachePolicy = Nothing,
+      supportsPersistentReasoning = False
     }
 
 -- New policy fields are optional in persisted compatibility JSON.
@@ -293,6 +296,7 @@ instance FromJSON OpenAIResponsesCompat where
       <*> o .: "supportsPromptCacheOptions"
       <*> o .:? "systemPromptInInput" .!= False
       <*> o .:? "nativeCachePolicy"
+      <*> o .:? "supportsPersistentReasoning" .!= False
 
 -- | When Messages rejects a request ending with an assistant turn.
 data AnthropicAssistantPrefillPolicy

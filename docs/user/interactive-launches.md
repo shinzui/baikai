@@ -366,13 +366,19 @@ request =
     }
 ```
 
-Baikai provides seven levels: `ThinkingNone`, `ThinkingMinimal`,
+Baikai provides seven fixed levels: `ThinkingNone`, `ThinkingMinimal`,
 `ThinkingLow`, `ThinkingMedium`, `ThinkingHigh`, `ThinkingXHigh`, and
 `ThinkingMax`. Claude Code receives `--effort low` for `ThinkingNone`,
 `ThinkingMinimal` and `ThinkingLow`, because its CLI has no `none` or
 `minimal` value; the other four levels become `medium`, `high`, `xhigh`,
 and `max`. Codex receives all seven canonical names through
 `-c model_reasoning_effort=<level>`.
+
+For an interactive Codex session, set `modelId = Just "gpt-6.3-astra"` and
+`effort = Just ThinkingPersistent` to opt into persistent reasoning. Codex
+checks availability for the installed version and account. The session keeps
+its normal sandbox and approval settings. You can cancel it at any time, and
+longer work can consume more billable tokens.
 
 The default is `effort = Nothing`, which emits no effort argument and
 leaves the CLI default unchanged. It does not mean Codex's explicit

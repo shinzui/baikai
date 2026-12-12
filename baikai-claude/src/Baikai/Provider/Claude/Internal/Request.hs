@@ -77,7 +77,10 @@ import Numeric.Natural (Natural)
 mapRequest ::
   Model -> Context -> Options -> Either Text (Messages.MessageRequest, ThinkingTranslation)
 mapRequest m ctx opts = do
-  either (Left . Error.message) pure (Context.refuseAssistantDataHistory ctx)
+  case opts ^. #thinking of
+    Just ThinkingPersistent -> Left "Claude Messages does not support persistent reasoning"
+    _ -> pure ()
+  either (Left . Error.message) pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx)
   case opts ^. #toolChoice of
     Just Tool.ToolChoiceRequired | not (anthropicMessagesCompatFor m).supportsForcedToolChoice -> unsupportedForcedChoice
     Just (Tool.ToolChoiceSpecific _) | not (anthropicMessagesCompatFor m).supportsForcedToolChoice -> unsupportedForcedChoice
@@ -344,7 +347,7 @@ computeThinking ::
   (ThinkingPlan, ThinkingTranslation)
 computeThinking _ _ Nothing = (emptyThinkingPlan, noThinkingRequested)
 computeThinking compat m (Just lvl)
-  | not (m ^. #reasoning) =
+  | lvl == ThinkingPersistent || not (m ^. #reasoning) =
       ( emptyThinkingPlan,
         ThinkingTranslation
           { requested = Just lvl,
@@ -444,11 +447,7 @@ adaptiveEffort :: ThinkingLevel -> Text
 adaptiveEffort = \case
   ThinkingNone -> "low"
   ThinkingMinimal -> "low"
-  ThinkingLow -> "low"
-  ThinkingMedium -> "medium"
-  ThinkingHigh -> "high"
-  ThinkingXHigh -> "xhigh"
-  ThinkingMax -> "max"
+  level -> renderThinkingLevel level
 
 -- | What Anthropic's adaptive vocabulary did to the requested level.
 --
@@ -603,6 +602,7 @@ assistantContentToBlock = \case
   Content.AssistantText (Content.TextContent t)
     | Text.null t -> Nothing
     | otherwise -> Just (Messages.InputText t)
+  Content.AssistantReplay _ -> Nothing
   Content.AssistantThinking th
     | Content.redacted th ->
         Just (reasoning "redacted_thinking" ["data" .= Content.thinking th])

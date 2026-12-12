@@ -27,7 +27,7 @@ import Baikai.ResponseFormat (JsonSchemaFormat (..), ResponseFormat (..))
 import Baikai.ThinkingLevel (ThinkingLevel (..))
 import Baikai.Tool qualified as Tool
 import Control.Lens ((^.))
-import Control.Monad (unless)
+import Control.Monad (unless, when)
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Base64 qualified as Base64
 import Data.ByteString.Lazy qualified as BSL
@@ -52,8 +52,9 @@ import OpenAI.V1.ToolCall qualified as ToolCall
 mapRequest ::
   Model -> Context -> Options -> Either Text Chat.CreateChatCompletion
 mapRequest m ctx opts = do
+  when (opts ^. #thinking == Just ThinkingPersistent) (Left "OpenAI Chat Completions does not support persistent reasoning")
   _ <- Cache.chatCachePlan m opts
-  either (Left . Error.message) pure (Context.refuseAssistantDataHistory ctx)
+  either (Left . Error.message) pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx)
   let capability = openaiCompletionsCompatFor m
       forced = case opts ^. #toolChoice of
         Just Tool.ToolChoiceRequired -> True
@@ -63,8 +64,8 @@ mapRequest m ctx opts = do
     Left "This model does not support tools on OpenAI Chat Completions; use OpenAI Responses for tool calling"
   case capability.supportedReasoningEfforts of
     Just levels
-      | null levels || levels /= sort (nub levels) ->
-          Left "supportedReasoningEfforts must be nonempty, unique and ordered"
+      | null levels || ThinkingPersistent `elem` levels || levels /= sort (nub levels) ->
+          Left "supportedReasoningEfforts must be nonempty, unique, ordered fixed efforts"
     _ -> pure ()
   mapM_
     ( \msg -> case msg of
@@ -172,21 +173,23 @@ applyThinkingFormat ::
   Maybe ThinkingLevel ->
   Maybe Chat.ReasoningEffort
 applyThinkingFormat _ Nothing = Nothing
+applyThinkingFormat _ (Just ThinkingPersistent) = Nothing
 applyThinkingFormat compat (Just lvl) = case thinkingFormat compat of
-  ThinkingFormatOpenAI -> Just (toReasoningEffort (resolveSupportedEffort compat.supportedReasoningEfforts lvl))
+  ThinkingFormatOpenAI -> toReasoningEffort (resolveSupportedEffort compat.supportedReasoningEfforts lvl)
   _ -> Nothing
 
-toReasoningEffort :: ThinkingLevel -> Chat.ReasoningEffort
+toReasoningEffort :: ThinkingLevel -> Maybe Chat.ReasoningEffort
 toReasoningEffort = \case
-  ThinkingNone -> Chat.ReasoningEffort_None
-  ThinkingMinimal -> Chat.ReasoningEffort_Minimal
-  ThinkingLow -> Chat.ReasoningEffort_Low
-  ThinkingMedium -> Chat.ReasoningEffort_Medium
-  ThinkingHigh -> Chat.ReasoningEffort_High
+  ThinkingNone -> Just Chat.ReasoningEffort_None
+  ThinkingMinimal -> Just Chat.ReasoningEffort_Minimal
+  ThinkingLow -> Just Chat.ReasoningEffort_Low
+  ThinkingMedium -> Just Chat.ReasoningEffort_Medium
+  ThinkingHigh -> Just Chat.ReasoningEffort_High
   -- The SDK enum stops at High. Shape.injectThinkingShape restores
   -- the canonical xhigh/max string in the serialized native OpenAI body.
-  ThinkingXHigh -> Chat.ReasoningEffort_High
-  ThinkingMax -> Chat.ReasoningEffort_High
+  ThinkingXHigh -> Just Chat.ReasoningEffort_High
+  ThinkingMax -> Just Chat.ReasoningEffort_High
+  ThinkingPersistent -> Nothing
 
 -- | Map a baikai 'Tool.Tool' into the upstream OpenAI 'Tool_Function'
 -- shape. The compat record's 'supportsStrictMode' flag controls
@@ -293,6 +296,7 @@ collectAssistantText =
     . Vector.mapMaybe
       ( \case
           Content.AssistantText (Content.TextContent t) -> Just t
+          Content.AssistantReplay _ -> Nothing
           Content.AssistantThinking _ -> Nothing
           Content.AssistantToolCall _ -> Nothing
           Content.AssistantData _ -> Nothing

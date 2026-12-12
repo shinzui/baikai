@@ -3,7 +3,7 @@
 module ResponsesStreamSpec (tests) where
 
 import Baikai hiding (delta, model)
-import Baikai.Models.Generated (openai_gpt_6_astra)
+import Baikai.Models.Generated (openai_gpt_6_3_astra, openai_gpt_6_astra)
 import Baikai.Provider.OpenAI.Internal.Stream (SseDriver)
 import Baikai.Provider.OpenAI.Responses.Stream (openaiResponsesStreamWith)
 import Baikai.Provider.OpenAI.Sse (ResponseMetadata (..))
@@ -17,7 +17,7 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KM
 import Data.Aeson.Types (parseEither)
-import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Vector qualified as V
@@ -30,7 +30,70 @@ tests :: TestTree
 tests =
   testGroup
     "Responses stream"
-    [ testCase "terminal usage merges earlier categories and evidence matches its cost" $ do
+    [ testCase "persistent continuation replays its saved deadline and dispatches only the local function" $ do
+        sent <- newIORef []
+        calls <- newIORef []
+        let reasoning = object ["type" .= String "reasoning", "id" .= String "rs", "summary" .= ([] :: [Value]), "encrypted_content" .= String "opaque"]
+            progress = object ["type" .= String "message", "id" .= String "progress", "role" .= String "assistant", "phase" .= String "commentary", "content" .= [part "working"]]
+            firstOutput = [deadline, reasoning, reminder, progress, clockCall, clockResult, toolItem "fc" "local" "{ \"key\" : 1 }"]
+            initial = systemUser "stable prefix" "look it up" & #tools .~ V.singleton (mkTool "lookup" "find a value" (object ["type" .= String "object"]))
+            step output context =
+              streamingComplete
+                ( openaiResponsesStreamWith $ \_ _ body _ emit -> do
+                    previous <- readIORef sent
+                    writeIORef sent (previous <> [body])
+                    emit (Right (terminalOutput output))
+                )
+                openai_gpt_6_3_astra
+                context
+                persistentOptions
+        first <- step firstOutput initial
+        saved <- either assertFailure pure (parseEither responseFromJSON (responseToJSON first))
+        saved.message.stopReason @?= ToolUse
+        next <- appendToolResult initial saved $ \tc -> do
+          modifyIORef' calls (<> [tc.id_])
+          pure (toolResultText "result-local")
+        final <- step [item "done"] next
+        final.message.stopReason @?= Stop
+        final.message.content @?= V.singleton (AssistantText (TextContent "done"))
+        readIORef calls >>= (@?= ["local"])
+        bodies <- readIORef sent
+        case bodies of
+          [a@(Object firstBody), b@(Object secondBody)] -> do
+            requestInput b @?= requestInput a <> firstOutput <> [toolOutput "local"]
+            forM_ [firstBody, secondBody] $ \body -> do
+              KM.lookup "reasoning" body @?= Just (object ["experimental" .= object ["persistent" .= object ["deadline" .= String "24h"]]])
+              KM.lookup "store" body @?= Just (Bool False)
+              KM.lookup "include" body @?= Just (Aeson.toJSON [String "reasoning.encrypted_content"])
+              case KM.lookup "tools" body of
+                Just (Array tools) -> do
+                  V.length tools @?= 2
+                  V.last tools @?= object ["type" .= String "clock"]
+                _ -> assertFailure "missing tools"
+          _ -> assertFailure "expected two captured bodies",
+      testCase "expired reasoning keeps partial content, usage and its provider reason" $ do
+        let incomplete =
+              object
+                [ "type" .= String "response.incomplete",
+                  "response"
+                    .= object
+                      ["output" .= [deadline, item "partial"], "usage" .= object ["input_tokens" .= (10 :: Int), "output_tokens" .= (2 :: Int)], "incomplete_details" .= object ["reason" .= String "reasoning_deadline_exceeded"]]
+                ]
+        response <- streamingComplete (openaiResponsesStreamWith (driver [incomplete])) openai_gpt_6_3_astra emptyContext persistentOptions
+        response.message.stopReason @?= Length
+        response.message.errorMessage @?= Just "reasoning_deadline_exceeded"
+        response.message.usage.outputTokens @?= 2
+        V.last response.message.content @?= AssistantText (TextContent "partial")
+        responseError response @?= Nothing,
+      testCase "invalid timing replay and incompatible modes fail before dispatch" $ do
+        let astra = openai_gpt_6_3_astra
+            timing = OutputItemReplay OpenAIResponses astra.modelId deadline
+            addTiming state = addResponse (emptyResponse & #message . #content .~ V.singleton (AssistantReplay state)) emptyContext
+            forbidden _ _ _ _ _ = assertFailure "transport must stay idle"
+        forM_ [(options, timing), (persistentOptions, timing {outputReplayModel = "other"}), (persistentOptions, timing {outputReplayApi = AnthropicMessages}), (persistentOptions, timing {outputReplayItem = clockResult})] $ \(opts, state) -> do
+          failed <- streamingComplete (openaiResponsesStreamWith forbidden) astra (addTiming state) opts
+          fmap (^. #category) (responseError failed) @?= Just InvalidRequest,
+      testCase "terminal usage merges earlier categories and evidence matches its cost" $ do
         let finished = object ["type" .= ("response.completed" :: Text), "response" .= object ["id" .= ("resp_usage" :: Text), "service_tier" .= ("default" :: Text), "output" .= [item "hello"], "usage" .= object ["output_tokens" .= (100 :: Int), "input_tokens_details" .= object ["cache_write_tokens" .= (3000 :: Int)]]]]
         events <- Stream.toList (openaiResponsesStreamWith (driver [usageStarted, finished, finished]) model emptyContext (options & #evidence .~ Just (evidenceRequest "billing")))
         case last events of
@@ -278,3 +341,12 @@ requestInput (Object obj) = case KM.lookup "input" obj of
   Just (Array xs) -> V.toList xs
   _ -> []
 requestInput _ = []
+
+persistentOptions :: Options
+persistentOptions = options & #thinking .~ Just ThinkingPersistent
+
+deadline, reminder, clockCall, clockResult :: Value
+deadline = object ["type" .= String "reasoning_deadline", "id" .= String "rd", "deadline" .= String "2026-12-12T18:00:00Z", "reason" .= String "activated", "unknown" .= Bool True]
+reminder = object ["type" .= String "current_time_reminder", "id" .= String "time", "current_time" .= String "2026-12-11T18:00:00Z"]
+clockCall = object ["type" .= String "clock_call", "id" .= String "clock", "call_id" .= String "hosted"]
+clockResult = object ["type" .= String "clock_call_output", "id" .= String "clock_result", "call_id" .= String "hosted", "output" .= String "2026-12-11T18:01:00Z"]

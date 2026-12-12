@@ -99,3 +99,22 @@ originating or a linked account retains the provider's account binding.
 On the direct Claude API, Fable 5.2 can read Fable 5.1 thinking. The reverse
 move can succeed after the API drops Fable 5.2 thinking.
 [Fable 5.2 migration guide](https://platform.claude.com/docs/en/models/fable-5-2/migration-guide)
+
+
+## Preserve the active Responses deadline (2026-12-11)
+
+Persistent reasoning is a separate opt-in from fixed effort. Codex receives
+its own effort word. OpenAI Responses uses an exclusive reasoning deadline
+configuration and a hosted clock, enabled by an explicit model capability.
+For stateless Responses continuation, resend those settings and maintain the
+same input prefix with every completed output item in order. A continuation
+can omit a new deadline item because the original absolute cutoff still applies.
+
+Timing objects live in opaque `AssistantReplay` blocks. They carry the
+originating API and model and stay out of text, thinking summaries and local
+tool dispatch. The next request checks their scope, persistent mode, item
+identities and hosted clock pairing. Evidence schema 2.9 commits to replay
+items in full while projecting timing item types without their private values.
+Deadline exhaustion maps to `Length` with the provider reason and any partial
+content and usage. The adapter leaves renewal and retry decisions to callers.
+[OpenAI persistent reasoning guide](https://developers.openai.com/api/docs/guides/persistent-reasoning)

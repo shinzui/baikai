@@ -28,7 +28,7 @@ module Baikai.Content
 
     -- * Per-role block sums
     UserContent (..),
-    AssistantContent (AssistantText, AssistantThinking, AssistantToolCall, AssistantData),
+    AssistantContent (AssistantText, AssistantThinking, AssistantToolCall, AssistantData, AssistantReplay),
     outputItemReplay,
     withOutputItemReplay,
     ToolResultContent (..),
@@ -235,6 +235,8 @@ data AssistantContent
   | AssistantThinking !ThinkingContent
   | AssistantToolCallBlock !ToolCall !(Maybe OutputItemReplay)
   | AssistantData !DataContent
+  | -- | Opaque provider output retained solely for conversation replay.
+    AssistantReplay !OutputItemReplay
   deriving stock (Eq, Generic)
 
 pattern AssistantText :: TextContent -> AssistantContent
@@ -247,7 +249,7 @@ pattern AssistantToolCall call <- AssistantToolCallBlock call _
   where
     AssistantToolCall call = AssistantToolCallBlock call Nothing
 
-{-# COMPLETE AssistantText, AssistantThinking, AssistantToolCall, AssistantData #-}
+{-# COMPLETE AssistantText, AssistantThinking, AssistantToolCall, AssistantData, AssistantReplay #-}
 
 instance Show AssistantContent where
   showsPrec p = \case
@@ -255,6 +257,7 @@ instance Show AssistantContent where
     AssistantThinking t -> field "AssistantThinking" t
     AssistantToolCall call -> field "AssistantToolCall" call
     AssistantData d -> field "AssistantData" d
+    AssistantReplay _ -> showString "AssistantReplay <opaque>"
     where
       field :: (Show a) => String -> a -> ShowS
       field label x = showParen (p > 10) (showString label . showChar ' ' . showsPrec 11 x)
@@ -375,6 +378,7 @@ instance FromJSON AssistantContent where
       "assistant_thinking" -> AssistantThinking <$> o .: "data"
       "assistant_tool_call" -> AssistantToolCallBlock <$> o .: "data" <*> o .:? "replay_state"
       "assistant_data" -> AssistantData <$> o .: "data"
+      "assistant_replay" -> AssistantReplay <$> o .: "data"
       _ -> fail "Unknown assistant content type"
 
 instance ToJSON AssistantContent where
@@ -387,6 +391,7 @@ instance ToJSON AssistantContent where
         AssistantThinking t -> tagged "assistant_thinking" t
         AssistantToolCall call -> tagged "assistant_tool_call" call
         AssistantData d -> tagged "assistant_data" d
+        AssistantReplay state -> tagged "assistant_replay" state
       tagged kind payload = ["type" .= (kind :: Text), "data" .= payload]
 
 instance FromJSON ToolResultContent where

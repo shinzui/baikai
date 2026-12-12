@@ -34,6 +34,13 @@ tests =
             projection = Text.pack (show (configurationProjection (body True)))
         assertBool "no private content" (not ("PRIVATE" `Text.isInfixOf` projection))
         assertBool "marker placement matters" (configurationDigest (body True) /= configurationDigest (body False)),
+      testCase "persistent mode and request round trip beside legacy fixed modes" $ do
+        let persistent = ThinkingTranslation (Just ThinkingPersistent) ThinkingModePersistent Nothing Nothing (Just "reasoning.experimental.persistent.deadline") Nothing []
+            fixed level wire = ThinkingTranslation (Just level) ThinkingModeAdaptive (Just wire) Nothing (Just "reasoning.effort") Nothing []
+        mapM_
+          (\translation -> Aeson.eitherDecode (Aeson.encode translation) @?= Right translation)
+          [persistent, fixed ThinkingMax "max", fixed ThinkingNone "none", noThinkingRequested]
+        Aeson.toJSON ThinkingModePersistent @?= String "persistent",
       translationDisplayTests,
       canonicalTests,
       digestTests,
@@ -278,7 +285,7 @@ usageEnvelopeTests =
   testGroup
     "usage envelope"
     [ testCase "cost basis is serialized additively without changing provider commitments" $ do
-        evidenceSchemaVersion @?= "baikai.model-call-evidence/2.8"
+        evidenceSchemaVersion @?= "baikai.model-call-evidence/2.9"
         let estimated = zeroUsage {cost = estimateCost [CacheWriteUsageNotReported] zeroCost}
         usageEnvelope estimated @?= usageEnvelope zeroUsage
         assertBool "usage JSON retains the local calculation basis" (Aeson.toJSON estimated /= Aeson.toJSON zeroUsage),

@@ -550,6 +550,7 @@ blockEvent i = \case
       ThinkingDelta DeltaPayload {contentIndex = i, delta = t},
       ThinkingEnd ThinkingEndPayload {contentIndex = i, content = th}
     ]
+  AssistantReplay _ -> []
   AssistantData d -> [DataStart (IndexPayload i), DataEnd (DataEndPayload i d)]
   AssistantToolCall tc ->
     let argsText =
