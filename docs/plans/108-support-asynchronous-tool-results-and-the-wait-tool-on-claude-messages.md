@@ -79,9 +79,12 @@ later final result for the same call.
   call assembles as an ordinary `ToolCall`. Evidence: `baikai-claude-test` 536 passed (new
   `AsyncToolsSpec`, 18 cases). The Claude Code CLI refusal is covered there too. The API
   version stays `2023-06-01` until the Milestone 1 probe runs.
-- [ ] Milestone 4: `runAsyncToolLoop` holds and answers wait calls, delivers late results
-  after `tool_use` and `end_turn` responses, and kills unfinished workers on every exit. It
-  reports the calls it abandoned. Scripted-provider tests in `baikai-test` pass.
+- [x] Milestone 4 (2026-12-12): `runAsyncToolLoop` holds and answers wait calls, delivers
+  late results after `tool_use` and `end_turn` responses, kills unfinished workers on every
+  exit, and reports the calls it abandoned. Evidence: 8 scripted-provider cases in
+  `AsyncToolsSpec` pass, including the observed kill of an abandoned worker and of a worker
+  whose caller was killed during a held wait. The full offline gate passes: `baikai-test` 890,
+  `baikai-openai-test` 379, `baikai-claude-test` 536, `doc-shapes` and `smoke-options`.
 - [ ] Milestone 5: live acceptance on Haiku 5.5 and Fable 5.2 passes and is recorded. User
   documentation, CAP-4, the update-models skill and `CHANGELOG.md` describe the feature.
 
@@ -157,6 +160,20 @@ later final result for the same call.
   has the same shape.
   Date: 2026-12-12
 
+
+- Decision: name the loop result's fields `loopContext`, `loopResponse` and `abandonedCalls`,
+  not `context` and `response` as first planned.
+  Rationale: `Baikai` re-exports every record field selector. A selector named `context`
+  made every module that imports `Baikai` and defines its own top-level `context` fail with
+  an ambiguous occurrence; `baikai-claude/test/FableContractsSpec.hs` was the first. Caller
+  code is just as likely to have such names.
+  Date: 2026-12-12
+
+- Decision: a final result that arrives for a call started in the same turn waits for the
+  next turn instead of joining the current user turn.
+  Rationale: Anthropic needs a model response between two results for one call. Such a call's
+  running result is in the current turn, so its final result has to go in a later one.
+  Date: 2026-12-12
 
 ## Outcomes & Retrospective
 
@@ -437,8 +454,8 @@ data AsyncDispatch
   | DispatchStarted ToolResult (IO ToolResult)
 
 data AsyncToolLoopResult = AsyncToolLoopResult
-  { context :: Context,
-    response :: Response,
+  { loopContext :: Context,
+    loopResponse :: Response,
     abandonedCalls :: Vector ToolCall
   }
 
@@ -642,8 +659,8 @@ This plan owns these public interfaces:
 - `Baikai.Context.waitTool`, `isWaitCall`, `hasAsyncToolHistory` and
   `refuseAsyncToolHistory`;
 - `Baikai.Compat.AnthropicMessagesCompat.supportsAsyncTools`;
-- `Baikai.Provider.Registry.AsyncDispatch`, `AsyncToolLoopResult`, `runAsyncToolLoop` and
-  `runAsyncToolLoopWith`.
+- `Baikai.Provider.Registry.AsyncDispatch`, `AsyncToolLoopResult` (`loopContext`,
+  `loopResponse`, `abandonedCalls`), `runAsyncToolLoop` and `runAsyncToolLoopWith`.
 
 The catalog JSON gains a per-model `"supportsAsyncTools"` key in Anthropic compat blocks.
 

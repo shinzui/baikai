@@ -1,4 +1,5 @@
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE MultiWayIf #-}
 
 -- | The provider registry — the dispatch surface that replaces the
 -- prior 'Baikai.Provider' typeclass and 'SomeProvider' existential.
@@ -33,40 +34,51 @@ module Baikai.Provider.Registry
     requireEvidenceOnResponse,
     runToolLoopWith,
     runToolLoop,
+    AsyncDispatch (..),
+    AsyncToolLoopResult (..),
+    runAsyncToolLoopWith,
+    runAsyncToolLoop,
     completeText,
   )
 where
 
 import Baikai.Api (Api (..), normaliseApi, renderApi)
-import Baikai.Content (AssistantContent (..), ToolCall, isCutOffToolCall)
-import Baikai.Context (Context, appendToolResult, contextOf)
-import Baikai.Error (providerUnavailable)
+import Baikai.Content (AssistantContent (..), ToolCall (..), isCutOffToolCall)
+import Baikai.Context (Context, addMessage, appendToolResult, contextOf, isWaitCall, waitTool)
+import Baikai.Error (invalidRequest, providerUnavailable)
 import Baikai.Error qualified as Error
 import Baikai.Evidence (ThinkingTranslation)
 import Baikai.Evidence qualified as Evidence
 import Baikai.Evidence.Build qualified as Build
-import Baikai.Message (AssistantPayload (..), ToolResult, toolResultErrorText, user)
+import Baikai.Message (AssistantPayload (..), ToolProgress (..), ToolResult (..), toolResultErrorText, toolResultFromCallNow, toolResultText, user)
 import Baikai.Model (Model)
 import Baikai.Model qualified as Model
 import Baikai.Options (Options, emptyOptions)
 import Baikai.Options qualified as Options
-import Baikai.Response (Response (..), errorResponse, flattenAssistantBlocks, flattenAssistantText, responseError)
+import Baikai.Response (Response (..), errorResponse, flattenAssistantBlocks, flattenAssistantText, responseError, responseMessage)
 import Baikai.ResponseFormat (StructuredOutputSupport (..))
 import Baikai.StopReason (StopReason (..))
 import Baikai.Stream.Event (AssistantMessageEvent)
+import Baikai.Tool (WaitTool (..))
+import Control.Concurrent (ThreadId, forkIOWithUnmask, killThread)
+import Control.Concurrent.STM (TQueue, atomically, flushTQueue, newTQueueIO, readTQueue, writeTQueue)
 import Control.Exception qualified as Exception
 import Control.Monad (forM, unless)
+import Data.Aeson qualified as Aeson
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (traverse_)
-import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (getCurrentTime)
+import Data.Vector (Vector)
 import Data.Vector qualified as Vector
 import GHC.Generics (Generic)
 import Streamly.Data.Stream (Stream)
 import System.IO.Unsafe (unsafePerformIO)
+import System.Timeout (timeout)
 
 -- | A per-API handler. 'stream' is the primary streaming
 -- entry point; 'complete' is the synchronous draining wrapper,
@@ -415,6 +427,242 @@ runToolLoopWith reg budget dispatcher model ctx0 opts =
         || Vector.null (responseToolCalls resp)
         || Vector.any isCutOffToolCall (responseToolCalls resp)
         || remaining <= 1
+
+-- ============================================================
+-- Asynchronous tool loop
+-- ============================================================
+
+-- | What an asynchronous dispatcher did with one tool call.
+--
+-- * 'DispatchFinished' — the call finished; the result is sent as its
+--   final result, exactly as 'runToolLoop' would send it.
+-- * 'DispatchStarted' @note complete@ — the call is slow. @note@ is sent
+--   at once as its running result (build it with
+--   'Baikai.Message.toolResultRunningText'; the loop marks it running
+--   either way), and @complete@ runs on a worker thread. Its result is
+--   sent later as the call's final result.
+data AsyncDispatch
+  = DispatchFinished ToolResult
+  | DispatchStarted ToolResult (IO ToolResult)
+
+-- | What 'runAsyncToolLoop' returns.
+--
+-- @loopContext@ holds the input plus only resolved exchanges, as with
+-- 'runToolLoop', and @loopResponse@ is the last model response, not
+-- appended. @abandonedCalls@ are the started calls that have no final
+-- result in @loopContext@, in the order they started: their workers were
+-- killed when the loop stopped. Answer each with
+-- 'Baikai.Message.toolResultStopped' before continuing the
+-- conversation, because Claude still expects a final result for them.
+data AsyncToolLoopResult = AsyncToolLoopResult
+  { loopContext :: Context,
+    loopResponse :: Response,
+    abandonedCalls :: Vector ToolCall
+  }
+  deriving stock (Generic)
+
+-- | 'runAsyncToolLoopWith' through the process-global registry.
+runAsyncToolLoop ::
+  Int ->
+  (ToolCall -> IO AsyncDispatch) ->
+  Model ->
+  Context ->
+  Options ->
+  IO AsyncToolLoopResult
+runAsyncToolLoop = runAsyncToolLoopWith globalProviderRegistry
+
+-- | Drive a conversation whose tools may answer asynchronously: a slow
+-- call is answered at once with a running result and its final result
+-- is sent in a later turn, while the model keeps working, ends its
+-- turn, or calls Claude's built-in @wait@ tool.
+--
+-- The context must declare 'Baikai.Context.waitTool' from the first
+-- request; without it the loop returns an error-shaped
+-- 'Baikai.Error.InvalidRequest' response and calls no provider. Only
+-- Claude Messages models whose catalog record has
+-- 'Baikai.Compat.supportsAsyncTools' accept the requests it builds;
+-- every other adapter refuses them before dispatch, and the loop stops
+-- on that error.
+--
+-- After a 'ToolUse' response the loop dispatches the calls other than
+-- @wait@ in order, with 'runToolLoop'\'s rule for exceptions, then
+-- answers each @wait@ call. When @wait@ is the only call and work is
+-- running, it holds the answer until a final result arrives or the hold
+-- bound elapses. The hold bound is the smallest of the call's
+-- @timeout_seconds@, 'Baikai.Tool.maxWaitSeconds' and 600 seconds. It
+-- appends the answers, then every final result that has arrived for a
+-- call started in an earlier turn. A final result for a call started in
+-- this turn waits for the next one, because Anthropic needs a model
+-- response between two results for one call.
+--
+-- After a response that ends the turn while work runs, the loop waits
+-- for the next final result within the bound (600 seconds, or
+-- 'Baikai.Tool.maxWaitSeconds' if smaller) and sends what has arrived as
+-- the next user turn. It stops on an error-shaped response, a cut-off
+-- call, an exhausted budget, a turn that ends with nothing running, or
+-- a bound that elapses after a turn ends. Each model call counts toward
+-- the budget.
+--
+-- Workers are forked masked and killed on every exit, including an
+-- asynchronous exception in the caller (ADR 0010). A worker's
+-- synchronous exception becomes a final error result carrying the
+-- exception text. The loop never sends a second running result for a
+-- call; a caller who needs progress updates drives the turns by hand.
+runAsyncToolLoopWith ::
+  ProviderRegistry ->
+  Int ->
+  (ToolCall -> IO AsyncDispatch) ->
+  Model ->
+  Context ->
+  Options ->
+  IO AsyncToolLoopResult
+runAsyncToolLoopWith reg budget dispatcher model ctx0 opts =
+  case waitTool ctx0 of
+    Nothing -> do
+      now <- getCurrentTime
+      let err = invalidRequest "runAsyncToolLoop requires Context.waitTool: declare the wait tool from the first request of the conversation"
+      pure AsyncToolLoopResult {loopContext = ctx0, loopResponse = errorResponse model now 0 err, abandonedCalls = Vector.empty}
+    Just declared -> do
+      queue <- newTQueueIO
+      Exception.bracket (newIORef []) killWorkers $ \workersRef -> do
+        (ctx, resp) <- asyncLoop reg (max 1 budget) dispatcher model opts declared queue workersRef ctx0
+        remaining <- readIORef workersRef
+        pure AsyncToolLoopResult {loopContext = ctx, loopResponse = resp, abandonedCalls = Vector.fromList (map fst (reverse remaining))}
+  where
+    killWorkers ref = readIORef ref >>= traverse_ (killThread . snd)
+
+-- | A final result delivered by a worker, with the call it answers.
+type Completion = (ToolCall, ToolResult)
+
+asyncLoop ::
+  ProviderRegistry ->
+  Int ->
+  (ToolCall -> IO AsyncDispatch) ->
+  Model ->
+  Options ->
+  WaitTool ->
+  TQueue Completion ->
+  -- | Live workers, most recent first.
+  IORef [(ToolCall, ThreadId)] ->
+  Context ->
+  IO (Context, Response)
+asyncLoop reg budget dispatcher model opts declared queue workersRef = go budget []
+  where
+    go remaining ready ctx = do
+      resp <- completeRequestWith reg model ctx opts
+      live <- readIORef workersRef
+      let calls = responseToolCalls resp
+          pending = not (null live)
+      if
+        | responseError resp /= Nothing || Vector.any isCutOffToolCall calls -> pure (ctx, resp)
+        | responseStopReason resp == ToolUse && not (Vector.null calls) ->
+            if remaining <= 1 then pure (ctx, resp) else toolTurn remaining ready ctx resp (Vector.toList calls)
+        | responseStopReason resp == Stop && pending && remaining > 1 -> do
+            drained <- atomically (flushTQueue queue)
+            arrived <- case ready <> drained of
+              [] -> awaitCompletions (holdBound Nothing)
+              available -> pure available
+            if null arrived
+              then pure (ctx, resp)
+              else do
+                lateMsgs <- deliver arrived
+                go (remaining - 1) [] (foldl (flip addMessage) (addMessage (responseMessage resp) ctx) lateMsgs)
+        | otherwise -> pure (ctx, resp)
+
+    toolTurn remaining ready ctx resp calls = do
+      let isWait = isWaitCall ctx
+      startedNow <- newIORef []
+      answered <- forM [tc | tc <- calls, not (isWait tc)] $ \tc -> do
+        outcome <- safeAsyncDispatch dispatcher tc
+        case outcome of
+          DispatchFinished r -> pure (callId tc, withProgress ToolFinished r)
+          DispatchStarted note complete -> do
+            startWorker tc complete
+            modifyIORef' startedNow (callId tc :)
+            pure (callId tc, withProgress ToolRunning note)
+      thisTurn <- readIORef startedNow
+      -- Final results for calls started this turn must wait for the
+      -- next response; Anthropic needs one between two results.
+      let deliverable (tc, _) = callId tc `notElem` thisTurn
+          waitCalls = filter isWait calls
+      drained <- atomically (flushTQueue queue)
+      let available = ready <> drained
+          (now, later) = (filter deliverable available, filter (not . deliverable) available)
+      live <- readIORef workersRef
+      let olderLive = [tc | (tc, _) <- live, callId tc `notElem` thisTurn]
+      (arrived, waited) <- case (calls, now) of
+        ([w], [])
+          | isWait w,
+            not (null olderLive) -> do
+              let bound = holdBound (Just w)
+              got <- awaitCompletions bound
+              pure (got, bound)
+        _ -> pure (now, 0)
+      stillLive <- (not . null) <$> readIORef workersRef
+      let waitText
+            | not (null arrived) = "A result arrived."
+            | stillLive = "No news. The wait ended after " <> Text.pack (show (round waited :: Integer)) <> " seconds."
+            | otherwise = "No call is running."
+          answers = answered <> [(callId w, toolResultText waitText) | w <- waitCalls]
+      answerMsgs <-
+        forM calls $ \tc -> case lookup (callId tc) answers of
+          Just r -> toolResultFromCallNow tc r
+          Nothing -> toolResultFromCallNow tc (toolResultErrorText "no result was produced for this call")
+      lateMsgs <- deliver arrived
+      let ctx' = foldl (flip addMessage) (addMessage (responseMessage resp) ctx) (answerMsgs <> lateMsgs)
+      go (remaining - 1) later ctx'
+
+    -- Remove delivered calls from the live set and build their messages.
+    deliver arrived = do
+      let ids = map (callId . fst) arrived
+      atomicModifyIORef' workersRef (\ws -> ([w | w@(tc, _) <- ws, callId tc `notElem` ids], ()))
+      forM arrived $ \(tc, r) -> toolResultFromCallNow tc (withProgress ToolFinished r)
+
+    -- Block until one completion arrives or the bound elapses, then take
+    -- every other completion already queued.
+    awaitCompletions :: Double -> IO [Completion]
+    awaitCompletions bound
+      | bound <= 0 = atomically (flushTQueue queue)
+      | otherwise = do
+          first <- timeout (ceiling (bound * 1000000)) (atomically (readTQueue queue))
+          rest <- atomically (flushTQueue queue)
+          pure (maybe rest (: rest) first)
+
+    holdBound :: Maybe ToolCall -> Double
+    holdBound mCall =
+      minimum
+        ( [600]
+            <> maybe [] (pure . fromIntegral) (maxWaitSeconds declared)
+            <> maybe [] (maybe [] pure . timeoutArgument) mCall
+        )
+
+    startWorker tc complete =
+      Exception.mask_ $ do
+        tid <- forkIOWithUnmask $ \unmask -> do
+          result <- trySync (unmask complete)
+          let final = either (toolResultErrorText . Text.pack . Exception.displayException) id result
+          atomically (writeTQueue queue (tc, final))
+        atomicModifyIORef' workersRef (\ws -> ((tc, tid) : ws, ()))
+
+callId :: ToolCall -> Text
+callId ToolCall {id_ = i} = i
+
+withProgress :: ToolProgress -> ToolResult -> ToolResult
+withProgress p (ToolResult blocks err _) = ToolResult blocks err p
+
+-- | The @timeout_seconds@ argument of a @wait@ call, when it is a
+-- non-negative number.
+timeoutArgument :: ToolCall -> Maybe Double
+timeoutArgument ToolCall {arguments = Aeson.Object o}
+  | Just (Aeson.Number n) <- KeyMap.lookup "timeout_seconds" o = Just (max 0 (realToFrac n))
+timeoutArgument _ = Nothing
+
+safeAsyncDispatch :: (ToolCall -> IO AsyncDispatch) -> ToolCall -> IO AsyncDispatch
+safeAsyncDispatch dispatcher tc = do
+  result <- trySync (dispatcher tc)
+  case result of
+    Right ok -> pure ok
+    Left e -> pure (DispatchFinished (toolResultErrorText (Text.pack (Exception.displayException e))))
 
 -- | One-shot text completion through the global registry. Throws the
 -- 'Baikai.Error.BaikaiError' when the response is error-shaped.

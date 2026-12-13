@@ -26,6 +26,10 @@ module Baikai.Provider
     completeRequest,
     runToolLoopWith,
     runToolLoop,
+    AsyncDispatch (..),
+    AsyncToolLoopResult (..),
+    runAsyncToolLoopWith,
+    runAsyncToolLoop,
     completeText,
   )
 where
@@ -36,6 +40,8 @@ import Baikai.Model (Model)
 import Baikai.Options (Options)
 import Baikai.Provider.Registry
   ( ApiProvider (..),
+    AsyncDispatch (..),
+    AsyncToolLoopResult (..),
     ProviderRegistry,
     apiProviderWith,
     assertRegistered,
@@ -49,6 +55,8 @@ import Baikai.Provider.Registry
     newProviderRegistryFrom,
     registerApiProvider,
     registerApiProviderWith,
+    runAsyncToolLoop,
+    runAsyncToolLoopWith,
     runToolLoop,
     runToolLoopWith,
   )

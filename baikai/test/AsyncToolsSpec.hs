@@ -1,3 +1,5 @@
+{-# LANGUAGE OverloadedRecordDot #-}
+
 -- | Asynchronous tool results: the 'ToolProgress' vocabulary, its JSON
 -- persistence, the context predicates adapters use to refuse async
 -- history, and the catalog fact that gates them.
@@ -6,12 +8,19 @@ module AsyncToolsSpec (tests) where
 import Baikai
 import Baikai.Models.Generated (anthropic_claude_haiku_5_5, anthropic_claude_opus_4_7)
 import Baikai.Prelude
+import Control.Concurrent (forkIO, killThread, threadDelay)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+import Control.Exception qualified as Exception
 import Data.Aeson qualified as Aeson
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as BL
 import Data.ByteString.Lazy.Char8 qualified as BL8
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.Text qualified as Text
+import Data.Time (UTCTime, diffUTCTime, getCurrentTime)
 import Data.Vector qualified as Vector
+import Streamly.Data.Stream qualified as Stream
+import System.Timeout (timeout)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
@@ -22,7 +31,8 @@ tests =
     [ vocabularyTests,
       persistenceTests,
       contextTests,
-      catalogTests
+      catalogTests,
+      loopTests
     ]
 
 runTestsCall :: ToolCall
@@ -159,3 +169,182 @@ infix 4 `isInfixOf'`
 
 isInfixOf' :: BL.ByteString -> BL.ByteString -> Bool
 isInfixOf' needle hay = Text.pack (BL8.unpack needle) `Text.isInfixOf` Text.pack (BL8.unpack hay)
+
+-- Async tool loop ------------------------------------------------------
+
+loopApi :: Api
+loopApi = Custom "baikai-async-loop-test"
+
+loopModel :: Model
+loopModel = emptyModel & #modelId .~ "async-loop-model" & #api .~ loopApi & #provider .~ "async-loop"
+
+epoch :: UTCTime
+epoch = read "2026-12-12 00:00:00 UTC"
+
+-- | A provider that answers from a script and records each context it
+-- was asked to continue.
+data Script = Script
+  { registry :: ProviderRegistry,
+    seen :: IORef [Context]
+  }
+
+newScript :: [Response] -> IO Script
+newScript responses = do
+  reg <- newProviderRegistry
+  pending <- newIORef responses
+  seenRef <- newIORef []
+  registerApiProviderWith reg $
+    apiProviderWith
+      loopApi
+      (\_ _ _ -> Stream.fromList [])
+      ( \m ctx _ -> do
+          -- A model call takes time; this also lets a worker forked in
+          -- the previous turn start before the loop can stop and kill it.
+          threadDelay 20000
+          atomicModifyIORef' seenRef (\cs -> (cs <> [ctx], ()))
+          next <- atomicModifyIORef' pending (\case [] -> ([], Nothing); r : rs -> (rs, Just r))
+          pure (maybe (errorResponse m epoch 0 (providerError "script exhausted")) (stamp m) next)
+      )
+  pure Script {registry = reg, seen = seenRef}
+  where
+    stamp m r = r & #model .~ m & #api .~ (m ^. #api) & #provider .~ (m ^. #provider)
+
+turn :: StopReason -> [AssistantContent] -> Response
+turn sr blocks =
+  emptyResponse
+    & #message
+    .~ AssistantPayload
+      { content = Vector.fromList blocks,
+        usage = zeroUsage,
+        stopReason = sr,
+        errorMessage = Nothing,
+        timestamp = Just epoch
+      }
+
+calling :: [ToolCall] -> Response
+calling = turn ToolUse . map AssistantToolCall
+
+saying :: Text -> Response
+saying t = turn Stop [AssistantText (TextContent t)]
+
+waitFor :: Text -> Int -> ToolCall
+waitFor ident secs = emptyToolCall {id_ = ident, name = "wait", arguments = Aeson.object ["timeout_seconds" Aeson..= secs]}
+
+lookupCall :: ToolCall
+lookupCall = emptyToolCall {id_ = "toolu_03", name = "lookup", arguments = Aeson.object []}
+
+loopContext0 :: Maybe Natural -> Context
+loopContext0 limit =
+  addUser "Run the tests, then tell me which test failed." emptyContext
+    & #tools
+    .~ Vector.fromList [mkTool "run_tests" "Start the tests." (Aeson.object []), mkTool "lookup" "Look something up." (Aeson.object [])]
+    & #waitTool
+    .~ Just (WaitTool limit)
+
+-- | @run_tests@ starts a worker that finishes after @delayMs@; anything
+-- else finishes at once.
+slowTests :: Int -> IO ToolResult -> ToolCall -> IO AsyncDispatch
+slowTests delayMs finish tc
+  | tc ^. #name == "run_tests" = pure (DispatchStarted (toolResultRunningText "Started job 12.") (threadDelay (delayMs * 1000) >> finish))
+  | otherwise = pure (DispatchFinished (toolResultText "found"))
+
+-- | Each tool-result message as (call id, progress, isError, text).
+results :: Context -> [(Text, ToolProgress, Bool, Text)]
+results ctx =
+  [ (p.toolCallId, p.progress, p.isError, Text.concat [t | ToolResultText (TextContent t) <- Vector.toList p.content])
+  | ToolResultMessage p <- Vector.toList (ctx ^. #messages)
+  ]
+
+-- | The role sequence, with tool results shown by call id.
+shape :: Context -> [Text]
+shape ctx = map role (Vector.toList (ctx ^. #messages))
+  where
+    role = \case
+      UserMessage _ -> "user"
+      AssistantMessage _ -> "assistant"
+      ToolResultMessage p -> "result:" <> p.toolCallId
+
+finished :: IO ToolResult
+finished = pure (toolResultText "227 passed, 1 failed: test_login")
+
+loopTests :: TestTree
+loopTests =
+  testGroup
+    "runAsyncToolLoop"
+    [ testCase "a held wait ends with the completion: one user turn of the wait answer and the late result" $ do
+        script <- newScript [calling [runTestsCall], calling [waitFor "toolu_02" 5], saying "test_login failed"]
+        out <- runAsyncToolLoopWith script.registry 6 (slowTests 200 finished) loopModel (loopContext0 Nothing) emptyOptions
+        shape out.loopContext @?= ["user", "assistant", "result:toolu_01", "assistant", "result:toolu_02", "result:toolu_01"]
+        results out.loopContext
+          @?= [ ("toolu_01", ToolRunning, False, "Started job 12."),
+                ("toolu_02", ToolFinished, False, "A result arrived."),
+                ("toolu_01", ToolFinished, False, "227 passed, 1 failed: test_login")
+              ]
+        out.loopResponse ^. #message . #stopReason @?= Stop
+        out.abandonedCalls @?= Vector.empty
+        seenContexts <- readIORef script.seen
+        length seenContexts @?= 3
+        fmap shape (lastMaybe seenContexts) @?= Just (shape out.loopContext),
+      testCase "after an end_turn with work running, the late result is sent alone" $ do
+        script <- newScript [calling [runTestsCall], saying "The tests are running.", saying "test_login failed"]
+        out <- runAsyncToolLoopWith script.registry 6 (slowTests 100 finished) loopModel (loopContext0 Nothing) emptyOptions
+        shape out.loopContext @?= ["user", "assistant", "result:toolu_01", "assistant", "result:toolu_01"]
+        map (\(i, p, _, _) -> (i, p)) (results out.loopContext) @?= [("toolu_01", ToolRunning), ("toolu_01", ToolFinished)]
+        out.abandonedCalls @?= Vector.empty,
+      testCase "a wait beside another call is answered at once, not held" $ do
+        script <- newScript [calling [runTestsCall], calling [lookupCall, waitFor "toolu_02" 30], saying "still running"]
+        started <- getCurrentTime
+        out <- runAsyncToolLoopWith script.registry 3 (slowTests 60000 finished) loopModel (loopContext0 (Just 30)) emptyOptions
+        elapsed <- (`diffUTCTime` started) <$> getCurrentTime
+        assertBool ("not held: " <> show elapsed) (elapsed < 5)
+        drop 1 (results out.loopContext)
+          @?= [ ("toolu_03", ToolFinished, False, "found"),
+                ("toolu_02", ToolFinished, False, "No news. The wait ended after 0 seconds.")
+              ]
+        out.abandonedCalls @?= Vector.singleton runTestsCall,
+      testCase "a wait with nothing running says so" $ do
+        script <- newScript [calling [waitFor "toolu_02" 5], saying "nothing to wait for"]
+        out <- runAsyncToolLoopWith script.registry 6 (slowTests 0 finished) loopModel (loopContext0 Nothing) emptyOptions
+        results out.loopContext @?= [("toolu_02", ToolFinished, False, "No call is running.")],
+      testCase "a worker that throws produces a final error result" $ do
+        script <- newScript [calling [runTestsCall], calling [waitFor "toolu_02" 5], saying "the suite crashed"]
+        out <- runAsyncToolLoopWith script.registry 6 (slowTests 100 (Exception.throwIO (userError "suite crashed"))) loopModel (loopContext0 Nothing) emptyOptions
+        case reverse (results out.loopContext) of
+          (callId, ToolFinished, True, body) : _ -> do
+            callId @?= "toolu_01"
+            assertBool ("names the exception: " <> Text.unpack body) ("suite crashed" `Text.isInfixOf` body)
+          other -> assertFailure (show other),
+      testCase "an exhausted budget kills the pending worker and reports it abandoned" $ do
+        killed <- newEmptyMVar
+        script <- newScript [calling [runTestsCall], saying "waiting"]
+        let slow tc = do
+              d <- slowTests 0 finished tc
+              pure $ case d of
+                DispatchStarted note _ -> DispatchStarted note (threadDelay 30000000 `Exception.finally` putMVar killed () >> finished)
+                other -> other
+        out <- runAsyncToolLoopWith script.registry 2 slow loopModel (loopContext0 Nothing) emptyOptions
+        out.abandonedCalls @?= Vector.singleton runTestsCall
+        observed <- timeout 2000000 (takeMVar killed)
+        observed @?= Just ()
+        out.loopResponse ^. #message . #stopReason @?= Stop,
+      testCase "killing the caller during a held wait kills the worker" $ do
+        killed <- newEmptyMVar
+        holding <- newEmptyMVar
+        script <- newScript [calling [runTestsCall], calling [waitFor "toolu_02" 30]]
+        let slow tc
+              | tc ^. #name == "run_tests" = pure (DispatchStarted (toolResultRunningText "Started.") ((putMVar holding () >> threadDelay 30000000) `Exception.finally` putMVar killed () >> finished))
+              | otherwise = slowTests 0 finished tc
+        loopThread <- forkIO (() <$ runAsyncToolLoopWith script.registry 6 slow loopModel (loopContext0 Nothing) emptyOptions)
+        takeMVar holding
+        threadDelay 100000
+        killThread loopThread
+        observed <- timeout 2000000 (takeMVar killed)
+        observed @?= Just (),
+      testCase "a missing wait tool makes no provider call" $ do
+        script <- newScript [saying "unreachable"]
+        out <- runAsyncToolLoopWith script.registry 6 (slowTests 0 finished) loopModel (loopContext0 Nothing & #waitTool .~ Nothing) emptyOptions
+        fmap (^. #category) (responseError out.loopResponse) @?= Just InvalidRequest
+        readIORef script.seen >>= (@?= 0) . length
+    ]
+  where
+    lastMaybe xs = if null xs then Nothing else Just (last xs)
