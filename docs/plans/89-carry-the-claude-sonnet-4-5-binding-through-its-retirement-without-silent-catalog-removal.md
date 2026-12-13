@@ -16,6 +16,11 @@ provenance:
       at: 2026-11-21T02:59:59Z
       mode: "update"
       note: "Record OpenAI catalog shutdowns and align the removal window with the current Baikai release series"
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-12T22:16:14Z
+      mode: "update"
+      note: "Record the 2026-12-12 upstream removal of nine shipped IDs and newly dated shutdown notices"
 ---
 
 # Carry the Claude Sonnet 4.5 binding through its retirement without silent catalog removal
@@ -91,6 +96,30 @@ To see it working: build any module that mentions `anthropic_claude_sonnet_4_5` 
   based on a notice that only names snapshots. Anthropic still lists 2026-11-30
   for the Sonnet 4.5 snapshot and its alias. [OpenAI model deprecations](https://developers.openai.com/api/docs/deprecations)
   [Anthropic model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations)
+
+- On 2026-12-12 the silent removal described in Purpose happened. A models.dev fetch omitted all
+  nine shipped IDs that had been retired or shut down. They are `claude-sonnet-4-5`
+  (retired 2026-11-30) and `gpt-5`, `gpt-5-mini`, `gpt-5-nano` and `o3` (shut down
+  2026-12-11). They also include `gpt-4.1-nano`, `o1`, `o3-mini` and `o4-mini` (shut
+  down 2026-10-23). The December 12 refresh kept them by copying only verified changes into the
+  committed JSON. Until Milestone 2 lands, any refresh that copies the fetched files wholesale deletes
+  nine exported bindings. A current models.dev snapshot is now itself the Milestone 2 fixture.
+  Evidence: `cabal run baikai-fetch-models -- --out-dir <tmp>` compared by ID with
+  `baikai/data/models/*.json` (2026-12-12). OpenAI's [all-models page](https://developers.openai.com/api/docs/models/all)
+  labels the December group "Shut down". Its [deprecations page](https://developers.openai.com/api/docs/deprecations)
+  still lists that group under "Upcoming", with replacements `gpt-6.2-sol` for `gpt-5` and `o3`,
+  `gpt-6.1-terra` for `gpt-5-mini` and `gpt-6-luna` for `gpt-5-nano`.
+
+- On 2026-12-12 more shipped IDs gained dated notices that name their undated aliases, which settles
+  the alias question above for these groups. Anthropic deprecated `claude-opus-4-5` (and its
+  snapshot) on 2026-11-23. It retires on 2027-01-22, replaced by `claude-opus-5-5`. OpenAI shuts down
+  `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` on 2027-01-14, replaced by `gpt-6-luna`.
+  It shuts down `gpt-5.1` on 2027-04-01, replaced by `gpt-6.2-sol`, and `gpt-5.4-nano` on the same
+  date, replaced by `gpt-6-luna`. With Opus 4.5 deprecated, Haiku 4.5 is the only budget-style
+  model without a retirement date. Anthropic still lists it as Active, although its "not sooner
+  than 2026-10-15" date has passed.
+  [Anthropic model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations)
+  [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
 
 
 ## Decision Log
@@ -189,8 +218,13 @@ replacement catalog model ID), and `removedIn :: Text` (the baikai version). See
 and the removal version derived from the release that introduces the warning. Also seed the four
 confirmed OpenAI shutdowns. OpenAI recommends `gpt-5.6-luna` for `gpt-4.1-nano`,
 `gpt-5.6-sol` for `o1` and `o3-mini`, and `gpt-5.6-terra` for `o4-mini`. For the
-confirmed December aliases, the recommended replacements in order are
-`gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` and `gpt-6.1-sol`. Check the replacement
+December aliases `gpt-5`, `gpt-5-mini`, `gpt-5-nano` and `o3`, the replacements
+OpenAI lists as of 2026-12-12 are, in order, `gpt-6.2-sol`, `gpt-6.1-terra`,
+`gpt-6-luna` and `gpt-6.2-sol`. Also seed the scheduled notices: `claude-opus-4-5`
+(2027-01-22, `claude-opus-5-5`), `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and
+`gpt-4.1-mini` (2027-01-14, `gpt-6-luna`), `gpt-5.1` (2027-04-01, `gpt-6.2-sol`)
+and `gpt-5.4-nano` (2027-04-01, `gpt-6-luna`). Use future-tense warning text
+for those notices. Check the replacement
 route and mention explicit Responses registration where relevant. Cite the
 deprecations pages in dated comments. Carry it on `CatalogModel` as `deprecation :: Maybe
 CatalogDeprecation` and render it as an optional `"deprecation"` object after `compat` and before
@@ -218,8 +252,10 @@ Each entry carries a dated comment explaining why upstream lost it. In `FetchMod
 writing nothing, when a missing curated ID has no retained entry. The message names the ID and both
 remedies: remove it from the include set, which a reviewer must approve because it deletes a binding, or
 add a retained entry. Seed `retainedModels` with the current committed Sonnet 4.5 entry, including
-its compat facts and deprecation. Add the four confirmed OpenAI shutdowns to the same table and
-test the fallbacks for both providers. These entries are inert while upstream lists the models. This also
+its compat facts and deprecation. Add the eight OpenAI shutdowns (`gpt-4.1-nano`, `o1`, `o3-mini`, `o4-mini`, `gpt-5`,
+`gpt-5-mini`, `gpt-5-nano`, `o3`) to the same table and test the fallbacks for both
+providers. Copy each retained entry from the committed JSON, which models.dev no longer supplies
+for any of them (2026-12-12). These entries are inert while upstream lists the models. This also
 gives the skill's "upstream lags a release" case a single home instead of ad hoc JSON edits.
 
 Milestone 3 moves the budget-shape live smoke case in `baikai-smoke/test/ThinkingSmoke.hs` from
@@ -257,19 +293,21 @@ Expect a generated pragma and catalog deprecation object for every confirmed ID.
 The smoke build before Milestone 3 prints a `-Wdeprecations` warning with the
 removal version selected for that release.
 
-Milestone 2, using a repeatable snapshot with the model removed:
+Milestone 2, using a repeatable snapshot. As of 2026-12-12, models.dev already omits
+all nine retained IDs, so the current snapshot is the fixture:
 
 ```bash
 S=$(mktemp -d "${TMPDIR:-/tmp}/baikai-retain.XXXXXX")
 curl -sS https://models.dev/api.json -o "$S/api.json"
-jq 'del(.anthropic.models["claude-sonnet-4-5"], .openai.models["o1"])' "$S/api.json" > "$S/dropped.json"
-cabal run baikai-fetch-models -- --from-file "$S/dropped.json" --out-dir "$S/out"
+cabal run baikai-fetch-models -- --from-file "$S/api.json" --out-dir "$S/out"
 diff -u baikai/data/models/anthropic.json "$S/out/anthropic.json" && echo identical
 diff -u baikai/data/models/openai.json "$S/out/openai.json" && echo identical
 ```
 
-Expect retained-ID messages for `anthropic/claude-sonnet-4-5` and `openai/o1`
-on stderr and the same output as a fetch with all curated IDs present. The
+Expect a retained-ID message on stderr for each of the nine IDs, and the same
+output as the committed JSON. The committed `gpt-4.1`, `gpt-5.5` and `gpt-5.6` compat blocks
+omit default fields that the renderer writes explicitly. Normalize those three blocks to the
+renderer's spelling in the same change, or the diff will show them. The
 fixture supplies a deterministic snapshot for the byte comparison. Removing
 a retained entry makes the same command exit non-zero before writing files.
 
@@ -327,3 +365,9 @@ Revision note (2026-11-20). The OpenAI shutdowns discovered during the model
 refresh use the same generated warning and retention path as Sonnet 4.5.
 The examples and acceptance now follow the actual release that introduces
 the deprecation warnings.
+
+Revision note (2026-12-12). The refresh found models.dev omitting all nine
+retired or shut-down IDs, so retention is no longer hypothetical. The plan now
+records OpenAI's current December replacements and seeds the newly dated
+Opus 4.5, January and April notices. The Milestone 2 fixture is a plain
+current snapshot.
