@@ -1,4 +1,5 @@
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE MultiWayIf #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 
 -- | Internal request mapping for the Anthropic Messages provider.
@@ -16,6 +17,8 @@ module Baikai.Provider.Claude.Internal.Request
     uncappedMaxTokensFloor,
     computeThinking,
     normalizeToolCallId,
+    validateAsyncTools,
+    waitToolDefinition,
   )
 where
 
@@ -51,7 +54,9 @@ import Data.Generics.Labels ()
 import Data.List (unsnoc)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (catMaybes, fromMaybe)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (catMaybes, fromMaybe, isJust)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
@@ -85,6 +90,7 @@ mapRequest m ctx opts = do
     Just Tool.ToolChoiceRequired | not (anthropicMessagesCompatFor m).supportsForcedToolChoice -> unsupportedForcedChoice
     Just (Tool.ToolChoiceSpecific _) | not (anthropicMessagesCompatFor m).supportsForcedToolChoice -> unsupportedForcedChoice
     _ -> pure ()
+  validateAsyncTools (anthropicMessagesCompatFor m) ctx
   mapM_
     ( \msg -> case msg of
         Msg.AssistantMessage payload ->
@@ -115,7 +121,7 @@ mapRequest m ctx opts = do
           (mergeEffort (effort plan) outputConfig)
           (field plan)
           cacheControlField
-          (map mkAnthropicTool (Vector.toList (ctx ^. #tools)))
+          (map mkAnthropicTool (Vector.toList (ctx ^. #tools)) <> maybe [] (pure . waitToolDefinition) (ctx ^. #waitTool))
           (mkAnthropicToolChoice <$> (opts ^. #toolChoice))
           (fst (planSpeed compat (opts ^. #speed)))
       conversation =
@@ -491,6 +497,81 @@ mkAnthropicTool tool =
     schema ->
       Messages.VersionedTool (KeyMap.fromList ["name" .= Tool.name tool, "description" .= Tool.description tool, "input_schema" .= schema])
 
+-- | Claude's built-in wait tool, @wait_20261101@. It is appended after
+-- the caller's tools, so the positional schema patching in
+-- 'Baikai.Provider.Claude.Shape.replaceToolSchemas' leaves it alone and
+-- a tool cache breakpoint lands on it, which Anthropic allows.
+waitToolDefinition :: Tool.WaitTool -> Messages.Tool
+waitToolDefinition w =
+  Messages.VersionedTool
+    ( KeyMap.fromList
+        ( ["type" .= ("wait_20261101" :: Text), "name" .= ("wait" :: Text)]
+            <> maybe [] (\n -> ["max_wait_seconds" .= n]) (Tool.maxWaitSeconds w)
+        )
+    )
+
+-- | Refuse, before credentials or the network, every asynchronous
+-- tool-result shape Anthropic documents as a 400.
+--
+-- The checks that only make sense once async features are in use (the
+-- ordering rules) apply only then, so a context without a wait tool or
+-- async history is refused exactly as before.
+validateAsyncTools :: AnthropicMessagesCompat -> Context -> Either Text ()
+validateAsyncTools compat ctx
+  | not asyncInUse = Right ()
+  | not compat.supportsAsyncTools =
+      Left "This model does not support asynchronous tool results or the wait tool; use a Claude Messages model whose catalog record has supportsAsyncTools"
+  | asyncHistory && not (isJust declared) =
+      Left "Asynchronous tool history (a running result, or a later result for a call that already has one) requires Context.waitTool on every request; declare it from the first request"
+  | isJust declared && "wait" `elem` callerTools =
+      Left "Context.tools declares a tool named wait alongside Context.waitTool; Anthropic refuses both, so rename the caller tool"
+  | Just n <- declared >>= Tool.maxWaitSeconds,
+    n < 1 || n > 86400 =
+      Left ("WaitTool.maxWaitSeconds must be from 1 to 86400 seconds; got " <> Text.pack (show n))
+  | otherwise = walk 0 Map.empty Set.empty Set.empty False (Vector.toList (ctx ^. #messages))
+  where
+    declared = ctx ^. #waitTool
+    asyncHistory = Context.hasAsyncToolHistory ctx
+    asyncInUse = isJust declared || asyncHistory
+    callerTools = map Tool.name (Vector.toList (ctx ^. #tools))
+    at i = "messages[" <> Text.pack (show i) <> "]: "
+
+    -- calls: call id to tool name, from every assistant turn so far.
+    -- finals: call ids that already have a final result.
+    -- answered: call ids answered since the last assistant message.
+    -- userInRun: a user message precedes this point in the current run
+    -- of user-role messages, which Anthropic merges into one turn.
+    walk :: Int -> Map.Map Text Text -> Set.Set Text -> Set.Set Text -> Bool -> [Msg.Message] -> Either Text ()
+    walk _ _ _ _ _ [] = Right ()
+    walk i calls finals answered userInRun (msg : rest) = case msg of
+      Msg.AssistantMessage payload ->
+        let calls' = Map.union (Map.fromList [(Content.id_ tc, Content.name tc) | Content.AssistantToolCall tc <- Vector.toList (payload ^. #content)]) calls
+         in walk (i + 1) calls' finals Set.empty False rest
+      Msg.UserMessage _ -> walk (i + 1) calls finals answered True rest
+      Msg.ToolResultMessage p -> do
+        let cid = p.toolCallId
+            running = p.progress == Msg.ToolRunning
+        if
+          | userInRun ->
+              Left (at i <> "a tool result follows a user message in the same user turn; Anthropic merges consecutive user messages and requires tool results first")
+          | cid `Set.member` finals ->
+              Left (at i <> "call " <> cid <> " already has a final result; no result may follow it")
+          | cid `Set.member` answered ->
+              Left (at i <> "call " <> cid <> " already has a result in this user turn; two results for one call need an assistant response between them")
+          | running && p.isError ->
+              Left (at i <> "a running result cannot be an error; Anthropic refuses status with is_error")
+          | running,
+            Map.lookup cid calls `notElem` map Just callerTools ->
+              Left (at i <> "a running result must answer a call to a tool declared in Context.tools; call " <> cid <> " is " <> maybe "not in the history" ("to " <>) (Map.lookup cid calls))
+          | otherwise ->
+              walk
+                (i + 1)
+                calls
+                (if running then finals else Set.insert cid finals)
+                (Set.insert cid answered)
+                False
+                rest
+
 mkAnthropicToolChoice :: Tool.ToolChoice -> Messages.ToolChoice
 mkAnthropicToolChoice = \case
   Tool.ToolChoiceAuto -> Messages.AutoTool False
@@ -572,11 +653,30 @@ mapMessage = \case
      in case duplicateToolUseId blocks of
           Just dup -> Left ("duplicate tool_use id after normalisation: " <> dup)
           Nothing -> Right (Messages.Message Messages.Assistant <$> NonEmpty.nonEmpty blocks)
-  Msg.ToolResultMessage Msg.ToolResultPayload {Msg.toolCallId = tid, Msg.content = trc, Msg.isError = err} -> do
+  Msg.ToolResultMessage Msg.ToolResultPayload {Msg.toolCallId = tid, Msg.content = trc, Msg.isError = err, Msg.progress = prog} -> do
     body <- concatToolResultText trc
     let payload = if Text.null body then Messages.EmptyToolResult else Messages.ToolResultText body
-        block = Messages.InputToolResult (Messages.ToolResult (normalizeToolCallId tid) payload (Just err) Nothing)
+        block = case prog of
+          Msg.ToolFinished -> Messages.InputToolResult (Messages.ToolResult (normalizeToolCallId tid) payload (Just err) Nothing)
+          Msg.ToolRunning -> runningToolResult (normalizeToolCallId tid) body
     Right (Just (Messages.Message Messages.User (block :| [])))
+
+-- | A running @tool_result@: @"status": "running"@ and no @is_error@,
+-- which Anthropic refuses beside @status@ even when false. Empty
+-- content is omitted, as Anthropic rejects an empty text block.
+-- @claude-hs@ 0.1.0.0 has no @status@ field on its typed tool result,
+-- so the block is a raw object.
+runningToolResult :: Text -> Text -> Messages.InputBlock
+runningToolResult tid body =
+  Messages.VersionedBlock
+    ( KeyMap.fromList
+        ( [ "type" .= ("tool_result" :: Text),
+            "tool_use_id" .= tid,
+            "status" .= ("running" :: Text)
+          ]
+            <> ["content" .= body | not (Text.null body)]
+        )
+    )
 
 -- | IDs have already been normalised, so this also catches collisions.
 duplicateToolUseId :: [Messages.InputBlock] -> Maybe Text

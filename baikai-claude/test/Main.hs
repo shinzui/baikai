@@ -1,5 +1,6 @@
 module Main (main) where
 
+import AsyncToolsSpec qualified
 import Baikai
 import Baikai.Agent
   ( AgentCapability (..),
@@ -85,6 +86,7 @@ main =
         ErrorClassSpec.tests,
         EvidenceSpec.tests,
         FableContractsSpec.tests,
+        AsyncToolsSpec.tests,
         LifecycleSpec.tests,
         MidStreamSpec.tests,
         PublicSurfaceSpec.tests,

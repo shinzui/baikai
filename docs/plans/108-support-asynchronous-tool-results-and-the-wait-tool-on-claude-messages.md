@@ -70,11 +70,15 @@ later final result for the same call.
   `WaitTool` and `Context.waitTool` exist, and `supportsAsyncTools` reaches the generated
   catalog for the nine supported models. OpenAI Chat, OpenAI Responses and both CLI providers
   refuse a declared wait tool and async history before dispatch. Evidence: `baikai-test` 882
-  passed (new `AsyncToolsSpec`, 15 cases), `baikai-openai-test` 518 passed (new
-  `AsyncHistorySpec`, 7 cases), `baikai-claude-test` 379 passed.
-- [ ] Milestone 3: Claude Messages sends the wait tool and running results and refuses each
-  locally detectable protocol violation before dispatch. It assembles a streamed `wait` call
-  as an ordinary `ToolCall`. Request-capture and SSE-fixture tests in `baikai-claude-test` pass.
+  passed (new `AsyncToolsSpec`, 15 cases), `baikai-openai-test` 379 passed (new
+  `AsyncHistorySpec`, 7 cases), `baikai-claude-test` 518 passed.
+- [x] Milestone 3 (2026-12-12): Claude Messages sends the wait tool after the caller's tools
+  and running results as raw `tool_result` blocks with `"status": "running"` and no
+  `is_error`. `validateAsyncTools` refuses each protocol violation in the list below, plus a
+  `maxWaitSeconds` outside 1 to 86400, before the driver or credentials. A streamed `wait`
+  call assembles as an ordinary `ToolCall`. Evidence: `baikai-claude-test` 536 passed (new
+  `AsyncToolsSpec`, 18 cases). The Claude Code CLI refusal is covered there too. The API
+  version stays `2023-06-01` until the Milestone 1 probe runs.
 - [ ] Milestone 4: `runAsyncToolLoop` holds and answers wait calls, delivers late results
   after `tool_use` and `end_turn` responses, and kills unfinished workers on every exit. It
   reports the calls it abandoned. Scripted-provider tests in `baikai-test` pass.
@@ -89,6 +93,13 @@ later final result for the same call.
   encoders that omit `progress` and `waitTool` therefore define only `toJSON`. A
   field-ordered `toEncoding` would have changed the bytes of a directly encoded legacy payload.
   `AsyncToolsSpec` pins the legacy bytes.
+
+- The Claude adapter sends one user message per `ToolResultMessage`; `claude-hs` does not
+  merge them, and Anthropic merges consecutive user messages on its side. So a wait answer
+  and a late result reach the wire as two adjacent results-only user messages, and the
+  ordering refusals reason about the run of consecutive user-role messages, not one message.
+  The ordering refusals apply only when the context uses async features, so a context
+  without them is refused exactly as before.
 
 - `Baikai.Internal.JSON` is a hidden module, so tests decode a persisted message the public
   way, through the `partial` field of `StartPayload`.
