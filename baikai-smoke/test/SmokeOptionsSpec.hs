@@ -58,7 +58,12 @@ main = do
     check (name <> " rejects new-models") (case parseSmokeOptions ["--new-models", "--case", name] of Left _ -> True; _ -> False)
     check (name <> " absent required key") (missingKeys [] [openaiKeys] == [openaiKeys])
     check (name <> " ignores Anthropic key") (missingKeys [("ANTHROPIC_KEY", Just "synthetic")] [openaiKeys] == [openaiKeys])
-  check "duplicate selectors refused" (case parseSmokeOptions ["--case", "openai-cache-chat", "--case", "astra-text", "--new-models"] of Left _ -> True; _ -> False)
+  forM_ asyncCaseNames $ \name -> do
+    check (name <> " standalone route") (parseSmokeOptions ["--case", name, "--require-keys"] == Right (SmokeOptions False True (Just name)))
+    check (name <> " async route") (isAsyncCase name && not (isCacheCase name) && caseProvider name == Just "anthropic")
+    check (name <> " rejects new-models") (case parseSmokeOptions ["--new-models", "--case", name] of Left _ -> True; _ -> False)
+    check (name <> " is not a new-model case") (name `notElem` caseNames)
+    check "duplicate selectors refused" (case parseSmokeOptions ["--case", "openai-cache-chat", "--case", "astra-text", "--new-models"] of Left _ -> True; _ -> False)
   let thought summary signature = object ["type" .= String "thinking", "thinking" .= String summary, "signature" .= String signature]
       first = thought "" "signature-one"
       second = thought "summary" "signature-two"

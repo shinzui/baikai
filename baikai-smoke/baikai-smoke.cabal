@@ -58,6 +58,7 @@ test-suite baikai-smoke
   hs-source-dirs: test
   main-is: Smoke.hs
   other-modules:
+    AsyncToolsSmoke
     CacheSmoke
     ClaudeReplayCheck
     CompatSmoke

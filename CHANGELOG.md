@@ -7,6 +7,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- `ToolResult` and `ToolResultPayload` gain a strict `progress :: ToolProgress`
+  field (`ToolFinished` or `ToolRunning`). Code that builds either record with
+  record syntax must set it; the smart constructors set `ToolFinished`. JSON
+  omits `progress` for finished results, so saved conversations decode and
+  re-encode unchanged.
+- `AnthropicMessagesCompat` gains `supportsAsyncTools`, and `Context` gains
+  `waitTool`. Both default to off (`False`, `Nothing`), and saved records
+  without the keys decode that way.
+
 ### Fixed
 
 - `openai_gpt_5_6` and `openai_gpt_5_6_sol` now use OpenAI's standard rates
@@ -18,6 +29,20 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- Asynchronous tool results on Claude Messages. A slow tool can answer at once
+  with a running result (`toolResultRunningText`) and send its final result in
+  a later turn, and Claude can pause with its built-in `wait` tool (declare
+  `Context.waitTool = Just (WaitTool limit)`). `runAsyncToolLoop` and
+  `runAsyncToolLoopWith` take a dispatcher returning `DispatchFinished` or
+  `DispatchStarted`. The loop holds and answers wait calls, delivers late
+  results, kills unfinished workers on every exit, and reports them in
+  `abandonedCalls`; close those with `toolResultStopped`. The catalog marks
+  Fable 5.2, 5.1 and 5, Opus 5.5, 5 and 4.8, Sonnet 5.5 and 5, and Haiku 5.5
+  with `supportsAsyncTools`. The Claude adapter refuses async protocol
+  violations locally with `InvalidRequest`. OpenAI Chat, OpenAI Responses and
+  both CLI providers refuse a wait tool or async history before dispatch.
+  `isWaitCall`, `hasAsyncToolHistory` and `refuseAsyncToolHistory` are exported
+  from `Baikai.Context`.
 - Add GPT-6.3 Astra on OpenAI Responses and opt-in persistent reasoning on
   supported Responses models and Codex. Public sum types gain
   `ThinkingPersistent`, `ThinkingModePersistent`, `AssistantReplay`, and

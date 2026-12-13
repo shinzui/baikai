@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-12
+* **Update**: CAP-4: document asynchronous tool results on Claude Messages (running results, the wait tool, `runAsyncToolLoop`) and the local refusals elsewhere, with offline evidence; live acceptance is pending (plan 108). The since value is unchanged.
+
 ## 2026-11-23
 
 * **Release**: Add [CAP-33](responses-output-item-replay.md) and

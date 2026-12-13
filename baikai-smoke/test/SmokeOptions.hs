@@ -1,4 +1,4 @@
-module SmokeOptions (SmokeOptions (..), parseSmokeOptions, missingKeys, keyPresent, caseNames, caseProvider, selectCaseNames, selectModelCases, keysFor, cacheCaseNames, isCacheCase) where
+module SmokeOptions (SmokeOptions (..), parseSmokeOptions, missingKeys, keyPresent, caseNames, caseProvider, selectCaseNames, selectModelCases, keysFor, cacheCaseNames, isCacheCase, asyncCaseNames, isAsyncCase) where
 
 import Baikai.Model (Model, provider)
 import Baikai.Models.Generated qualified as Models
@@ -16,13 +16,14 @@ parseSmokeOptions = go (SmokeOptions False False Nothing)
   where
     go opts []
       | maybe False isCacheCase (selectedCase opts) && newModels opts = Left "cache cases cannot combine with --new-models"
-      | selectedCase opts /= Nothing && not (maybe False isCacheCase (selectedCase opts)) && not (newModels opts) = Left "--case requires --new-models"
+      | maybe False isAsyncCase (selectedCase opts) && newModels opts = Left "async cases cannot combine with --new-models"
+      | selectedCase opts /= Nothing && not (maybe False standalone (selectedCase opts)) && not (newModels opts) = Left "--case requires --new-models"
       | otherwise = Right opts
     go opts ("--new-models" : rest) = go opts {newModels = True} rest
     go opts ("--require-keys" : rest) = go opts {requireKeys = True} rest
     go opts ("--case" : name : rest)
       | selectedCase opts /= Nothing = Left "select exactly one --case"
-      | name `elem` (caseNames <> cacheCaseNames) = go opts {selectedCase = Just name} rest
+      | name `elem` (caseNames <> cacheCaseNames <> asyncCaseNames) = go opts {selectedCase = Just name} rest
       | otherwise = Left ("unknown case; choose one of " <> show caseNames)
     go _ (arg : _) = Left ("unknown smoke option: " <> arg)
 
@@ -66,6 +67,7 @@ matches selected name = maybe True (== name) selected
 caseProvider :: String -> Maybe String
 caseProvider name
   | isCacheCase name = Just "openai"
+  | isAsyncCase name = Just "anthropic"
   | otherwise = lookup name [(key, Text.unpack (provider model)) | (key, model, _) <- modelCases]
 
 keysFor :: String -> [String]
@@ -87,3 +89,14 @@ cacheCaseNames = ["openai-cache-responses", "openai-cache-chat"]
 
 isCacheCase :: String -> Bool
 isCacheCase = (`elem` cacheCaseNames)
+
+-- | Plan 108's live async-tool loops, selected like the cache cases.
+asyncCaseNames :: [String]
+asyncCaseNames = ["async-haiku55-loop", "async-fable52-loop"]
+
+isAsyncCase :: String -> Bool
+isAsyncCase = (`elem` asyncCaseNames)
+
+-- | Cases selected with --case alone, without --new-models.
+standalone :: String -> Bool
+standalone name = isCacheCase name || isAsyncCase name

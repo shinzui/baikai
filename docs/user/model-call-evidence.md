@@ -190,6 +190,10 @@ with an empty effort and budget. The configured duration and hosted clock
 appear in configuration. Timing item values and IDs are private replay data
 covered by the full commitment. Codex batch and unattended exec report mode
 `flag` and the transmitted `model_reasoning_effort=persistent` override.
+Version 2.9 also covers asynchronous tool results. A running tool result's
+message JSON carries `"progress": "running"`, and the wait tool is summarised
+in configuration by its name, `wait`, like any tool. Finished results encode
+without `progress`, so the commitments of earlier records do not change.
 Version 2.8 projects native cache controls and Responses input. Version 2.7
 adds the explicit `none` thinking preference without changing digest rules. Disabling reasoning is a transmitted
 request, not an observation of server execution. Strict mode refuses an off

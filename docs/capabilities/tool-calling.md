@@ -37,6 +37,15 @@ evidence:
   - kind: test
     resource: baikai-openai/test/ShapeSpec.hs
     proves: "Streamed tool-call deltas reassemble correctly, including id-bearing index-less deltas that must stay separate calls."
+  - kind: test
+    resource: baikai/test/AsyncToolsSpec.hs
+    proves: "Asynchronous results: legacy tool-result records keep their bytes, a running result round-trips, and runAsyncToolLoop holds a lone wait until a late result arrives, answers a wait beside another call at once, sends a late result after end_turn, turns a worker exception into a final error result, and kills and reports unfinished workers on budget exhaustion and caller cancellation."
+  - kind: test
+    resource: baikai-claude/test/AsyncToolsSpec.hs
+    proves: "Claude Messages sends wait_20261101 after the caller's tools and a running tool_result with status and no is_error, and refuses each locally detectable async protocol violation before the driver is called."
+  - kind: test
+    resource: baikai-openai/test/AsyncHistorySpec.hs
+    proves: "OpenAI Chat Completions, OpenAI Responses and the Codex CLI refuse a declared wait tool or async history with InvalidRequest before any driver call or spawn."
   - kind: example
     resource: baikai-smoke/test/ToolsSmoke.hs
     proves: "A live end-to-end round trip against a real provider: the model requests get_time, runToolLoop executes it, and the final answer references the synthesised timestamp."
@@ -99,6 +108,15 @@ print (responseError resp, length (finalCtx ^. #messages))
 - The offline evidence proves the mapping and the loop mechanics. That a
   particular model actually *chooses* to call a tool is proven only by
   `ToolsSmoke`, which needs a live API key.
+
+Slow tools can answer asynchronously on Claude Messages models whose catalog
+record has `supportsAsyncTools`. Declare `Context.waitTool` from the first
+request, and use `runAsyncToolLoop` with a dispatcher that returns
+`DispatchStarted` for slow calls. The loop sends a running result at once and
+the final result in a later turn. It answers Claude's `wait` calls and kills
+unfinished workers when it stops. Every other provider refuses the wait tool
+and async history locally. See [asynchronous tool
+results](../user/tools.md#asynchronous-tool-results).
 
 Fable 5.1 accepts automatic or disabled tool choice. Its generated
 `supportsForcedToolChoice` flag rejects required/named choices locally. Signed

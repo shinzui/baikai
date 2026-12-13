@@ -122,8 +122,13 @@ trailers and the matching intention IDs.
    `baikai/fetch/FetchModelsCore.hs`. OpenAI entries carry optional explicit
    endpoint restrictions; preserve those blocks when refreshing, and test tools
    against the selected API before advertising agent support. Every Anthropic ID needs explicit thinking
-   style and sampling support, with a dated official source comment. Update
-   `expectedAnthropicFacts` in `baikai/test/CatalogSpec.hs` as well.
+   style and sampling support, with a dated official source comment. It also
+   needs forced tool choice, disabled thinking, fast mode, prefill policy and
+   `supportsAsyncTools`. For `supportsAsyncTools`, check the supported-models
+   list on https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools
+   or the Models API's `capabilities.async_tools.supported`. Update
+   `expectedAnthropicFacts` in `baikai/test/CatalogSpec.hs` and `anthropicModels`
+   in `baikai-claude/test/ThinkingSpec.hs` as well.
 2. Fetch a candidate into a temporary directory before replacing committed data:
 
    ```sh

@@ -409,6 +409,16 @@ keeps them, so the bindings stay unchanged. Until
 adds retained entries and deprecation pragmas, a refresh must copy only the
 verified changes rather than replacing the files with fetched output.
 
+Anthropic made *async tools* generally available on 2026-12-09. A tool result
+can now carry `"status": "running"`, and Claude can call a built-in `wait` tool.
+Anthropic compat records gain `supportsAsyncTools`, which is true for Fable 5.2,
+5.1 and 5, Opus 5.5, 5 and 4.8, Sonnet 5.5 and 5, and Haiku 5.5. It is false
+for Opus 4.7, 4.6 and 4.5, Sonnet 4.6 and 4.5, and Haiku 4.5. Records saved
+without the key decode as false. The Claude adapter refuses a declared wait
+tool or async history locally on a model whose record says false. See
+[Asynchronous tool results](tools.md#asynchronous-tool-results).
+[Async tools](https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools)
+
 Claude Mythos 5.2 (limited availability, 2026-11-09) and the
 `gpt-6.3-astra-healthcare` configuration for eligible customers are not in the
 catalog. Anthropic API version `2026-10-21` rejects every sampling parameter.
@@ -553,8 +563,10 @@ parameters — is a fact of the generation:
     }
 ```
 
-`baikai-gen-models` **refuses** an `anthropic-messages` entry that arrives
-without one. OpenAI models with endpoint-specific restrictions use a per-model
+Each block also states `supportsFastMode`, `supportsForcedToolChoice`,
+`supportsThinkingDisabled`, `supportsAsyncTools` (running tool results and the
+`wait_20261101` tool) and `assistantPrefillPolicy`. `baikai-gen-models`
+**refuses** an `anthropic-messages` entry that arrives without a compat block. OpenAI models with endpoint-specific restrictions use a per-model
 `api` override alongside a `compat` block. Models without an override inherit
 the file-level API.
 

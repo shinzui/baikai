@@ -311,3 +311,149 @@ past edits. Follow the provider's [history migration guidance](https://platform.
 A rejected signature remains a classified provider error. Baikai does not
 repair or retry history automatically, or request summaries to reconstruct
 opaque state.
+
+## Asynchronous tool results
+
+A tool that takes minutes, such as a test suite or a build, normally holds
+the whole conversation: the loop waits for it before sending the result.
+On Claude Messages models that support *async tools*, a slow call can
+instead be answered at once with a *running result*, and its final
+result, the *late result*, is sent in a later turn. Meanwhile Claude
+keeps working, ends its turn, or calls Claude's built-in `wait` tool to
+pause until something arrives.
+
+Only models whose catalog record has `supportsAsyncTools` accept this. As
+of 2026-12-12 those are Fable 5.2, 5.1 and 5; Opus 5.5, 5 and 4.8;
+Sonnet 5.5 and 5; and Haiku 5.5. Every other model, the OpenAI Chat and
+Responses providers, and both CLI providers refuse a declared wait tool
+or async history locally with `InvalidRequest`, before credentials or the
+network are used.
+
+### Declare the wait tool
+
+Set `Context.waitTool` from the **first** request of the conversation and
+keep it on every later one. Anthropic requires it whenever a running or
+late result is in the history. Adding it partway through changes the
+cached prefix and the model's preserved thinking.
+
+```haskell
+let ctx0 =
+      contextOf [user "Run the tests, then tell me which test failed."]
+        & #tools .~ V.singleton runTests
+        & #waitTool .~ Just (WaitTool (Just 600))
+```
+
+`WaitTool (Just n)` tells the model that one wait lasts at most `n`
+seconds, from 1 to 86400. `defaultWaitTool` sets no limit. Anthropic tells
+the model the value but does not enforce it. The loop below uses it to
+bound how long it holds. A caller tool named `wait` cannot be declared
+alongside the wait tool.
+
+### The dispatcher contract
+
+`runAsyncToolLoop` takes a dispatcher that returns an `AsyncDispatch`:
+
+```haskell
+dispatcher :: ToolCall -> IO AsyncDispatch
+dispatcher tc = case tc ^. #name of
+  "run_tests" ->
+    pure $
+      DispatchStarted
+        (toolResultRunningText "Started job 12. The tests are still running.")
+        (runSuite >>= pure . toolResultText)
+  other -> pure (DispatchFinished (toolResultErrorText ("unknown tool: " <> other)))
+
+main = do
+  out <- runAsyncToolLoop 8 dispatcher model ctx0 opts
+  print (out ^. #loopResponse . #message . #stopReason)
+  -- Close out any call the loop stopped before it finished.
+  let closed = foldl (\c tc -> addMessage (toolResultFromCall tc toolResultStopped) c) (out ^. #loopContext) (out ^. #abandonedCalls)
+  ...
+```
+
+`DispatchFinished` behaves like `runToolLoop`'s result. `DispatchStarted
+note complete` sends `note` as the call's running result and runs
+`complete` on a worker thread. Its result is sent later as the call's
+final result. A synchronous exception from the dispatcher or a worker
+becomes a final error result that carries the exception text.
+
+### What the loop does
+
+After a response that calls tools, the loop dispatches every call except
+`wait`, in order, and then answers each `wait` call:
+
+- If `wait` is the only call and work is running, the loop *holds* its
+  answer. It waits until a final result arrives or until the shortest of
+  these elapses: the call's `timeout_seconds`, `WaitTool.maxWaitSeconds`,
+  and 600 seconds.
+- If the same response also calls another tool, `wait` is answered at
+  once, as Anthropic requires.
+- The answer is `A result arrived.` when a late result goes with it,
+  `No news. The wait ended after N seconds.` when work is still running,
+  and `No call is running.` otherwise.
+
+The loop then appends every late result that has arrived. The exception
+is a call started in this same turn: its late result waits for the next
+turn, because Anthropic needs a model response between two results for
+one call. All of these are tool-result messages, which Anthropic merges
+into one user turn.
+
+When Claude ends its turn while work runs, the loop waits for the next
+late result. It waits at most 600 seconds, or `maxWaitSeconds` if that is
+smaller, and then sends what arrived as the next user turn.
+
+The loop stops on any of these: an error-shaped response, a cut-off call,
+an exhausted budget, a turn that ends with nothing running, or that wait
+elapsing. Each model call counts toward the budget. The returned
+`loopContext` holds only resolved exchanges, as with `runToolLoop`, and
+`loopResponse` is not appended to it.
+
+On every exit, including an asynchronous exception in the caller, the
+loop kills its unfinished workers. It returns their calls in
+`abandonedCalls`. Claude still expects a final result for each of them,
+so close each one with `toolResultStopped` before you continue the
+conversation. That result is a final failed result whose text ends with
+Anthropic's sentence `This tool call was stopped before it finished. Its
+outcome is unknown.`
+
+The loop never sends a second running result for a call; Anthropic calls
+that a progress update. To send progress updates, drive the turns by
+hand: build results with `toolResultRunningText` (running) and
+`toolResultText` or `toolResultErrorText` (final), and append them with
+`toolResultFromCall`.
+
+### Rules the Claude adapter enforces locally
+
+The Claude Messages adapter refuses each of these with `InvalidRequest`
+before credentials are read or a request is sent. The message names the
+offending `messages[i]` where there is one.
+
+- A wait tool or async history on a model without `supportsAsyncTools`.
+- A running result, or a second result for one call, without
+  `Context.waitTool`.
+- A caller tool named `wait` alongside the wait tool.
+- A running result for a call that is not to a tool in `Context.tools`.
+  This includes the `wait` call itself.
+- A running result with `isError = True`. Anthropic refuses `status`
+  together with `is_error`.
+- Any result after a call's final result.
+- Two results for one call with no assistant message between them.
+- A tool result that follows a user message in the same run of user
+  messages. Anthropic merges that run and requires tool results first.
+
+On the wire, a running result is
+`{"type": "tool_result", "tool_use_id": ..., "status": "running", "content": ...}`
+with no `is_error`. The wait tool is appended after your tools as
+`{"type": "wait_20261101", "name": "wait", "max_wait_seconds": ...}`.
+With `cacheRetention` set, the tool cache breakpoint lands on the wait
+tool, so it covers your tools as well.
+
+### Costs and history
+
+Keep the history append-only. The call, its running result and the
+tool's definition must stay in every later request while a later result
+of the call is in the history. Editing earlier turns also invalidates
+the model's signed thinking. Anthropic adds reference text about async
+calls to the request, and it is billed as input tokens. There is no new
+stop reason or usage field. Batches, compaction, server tools, MCP
+connector tools and Anthropic-schema tools cannot be async.

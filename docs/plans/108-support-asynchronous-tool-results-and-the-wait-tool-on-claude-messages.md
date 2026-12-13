@@ -87,6 +87,16 @@ later final result for the same call.
   `baikai-openai-test` 379, `baikai-claude-test` 536, `doc-shapes` and `smoke-options`.
 - [ ] Milestone 5: live acceptance on Haiku 5.5 and Fable 5.2 passes and is recorded. User
   documentation, CAP-4, the update-models skill and `CHANGELOG.md` describe the feature.
+  Handoff (2026-12-12): the documentation is done. It covers the "Asynchronous tool
+  results" section of `docs/user/tools.md`, the catalog fact in
+  `docs/user/models-and-providers.md`, CAP-4 evidence and a limits paragraph (its Shape is
+  unchanged), the update-models skill, the evidence 2.9 note and `CHANGELOG.md`. Strict
+  capability validation passes. `baikai-smoke/test/AsyncToolsSmoke.hs` implements both
+  cases, which select with `--case` alone. A run on 2026-12-12 reached
+  `https://api.anthropic.com/v1/messages` and stopped at HTTP 401 `AuthError`, which does
+  not count as acceptance. Remaining: with a working key, run the Milestone 1 probe, record
+  the API-version decision, then run both live cases and save their redacted summaries
+  under `docs/validation/plan-108/`.
 
 
 ## Surprises & Discoveries
