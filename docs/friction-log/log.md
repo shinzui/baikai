@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-13
+* **Addition**: FRIC-11 records blocked environment friction with https://api.anthropic.com/v1/messages: Anthropic async-tools probe rejected the session API key
+
 ## 2026-11-21
 
 * **Update**: FRIC-10 accepted: Document a credential-free, serialized offline invocation.

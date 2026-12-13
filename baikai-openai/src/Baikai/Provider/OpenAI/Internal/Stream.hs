@@ -220,7 +220,7 @@ resolvedBaseUrl m = case m ^. #baseUrl of
 
 prepareCall :: Model -> Context -> Options -> IO (Either BaikaiError OpenAICall)
 prepareCall m ctx opts
-  | Left e <- (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx) = pure (Left e)
+  | Left e <- (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx >> Context.refuseAsyncToolHistory ctx) = pure (Left e)
   | otherwise = case mapRequest m ctx opts of
       Left e -> pure (Left (invalidRequest e))
       Right req -> case Cache.chatCachePlan m opts of

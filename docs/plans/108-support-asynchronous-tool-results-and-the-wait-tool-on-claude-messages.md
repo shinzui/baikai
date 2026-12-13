@@ -10,6 +10,12 @@ provenance:
     model: "claude-opus-5-5"
     harness: "claude-code"
     at: 2026-12-12T22:31:46Z
+  revisions:
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-13T06:45:13Z
+      mode: "implement"
+      note: "Implement milestones 2-4; milestone 1 probe blocked by an invalid API key"
 ---
 
 # Support asynchronous tool results and the wait tool on Claude Messages
@@ -57,10 +63,15 @@ later final result for the same call.
   result and the `wait_20261101` tool under baikai's `anthropic-version: 2023-06-01`, and
   records the streaming event types of a wait turn. The redacted outcome is saved under
   `docs/validation/plan-108/`, and the Decision Log records the API-version decision.
-- [ ] Milestone 2: core vocabulary and the catalog fact. `ToolProgress`, `WaitTool` and
-  `Context.waitTool` exist. `supportsAsyncTools` flows from fetch curation through the
-  generated catalog. OpenAI Chat, OpenAI Responses and the CLI providers refuse async history
-  locally. `cabal test baikai:baikai-test baikai-openai:baikai-openai-test` passes with the new cases.
+  Blocked on 2026-12-12: every probe request returned HTTP 401 `invalid x-api-key` with the
+  session's `ANTHROPIC_API_KEY` ([FRIC-11](../friction-log/11-anthropic-async-tools-probe-rejected-the-session-api-key.md)).
+  Rerun the probe in Concrete Steps with a working key.
+- [x] Milestone 2 (2026-12-12): core vocabulary and the catalog fact. `ToolProgress`,
+  `WaitTool` and `Context.waitTool` exist, and `supportsAsyncTools` reaches the generated
+  catalog for the nine supported models. OpenAI Chat, OpenAI Responses and both CLI providers
+  refuse a declared wait tool and async history before dispatch. Evidence: `baikai-test` 882
+  passed (new `AsyncToolsSpec`, 15 cases), `baikai-openai-test` 518 passed (new
+  `AsyncHistorySpec`, 7 cases), `baikai-claude-test` 379 passed.
 - [ ] Milestone 3: Claude Messages sends the wait tool and running results and refuses each
   locally detectable protocol violation before dispatch. It assembles a streamed `wait` call
   as an ordinary `ToolCall`. Request-capture and SSE-fixture tests in `baikai-claude-test` pass.
@@ -73,7 +84,19 @@ later final result for the same call.
 
 ## Surprises & Discoveries
 
-(None yet.)
+- `Message`, `ToolResultPayload` and `Context` derived `ToJSON` through `DeriveAnyClass`, so
+  their default `toEncoding` encodes through `toJSON`, with keys in sorted order. The custom
+  encoders that omit `progress` and `waitTool` therefore define only `toJSON`. A
+  field-ordered `toEncoding` would have changed the bytes of a directly encoded legacy payload.
+  `AsyncToolsSpec` pins the legacy bytes.
+
+- `Baikai.Internal.JSON` is a hidden module, so tests decode a persisted message the public
+  way, through the `partial` field of `StartPayload`.
+
+- The Codex CLI and Claude Code CLI providers call the same history refusals as the HTTP
+  adapters, in `baikai-openai/src/Baikai/Provider/OpenAI/Cli.hs` and
+  `baikai-claude/src/Baikai/Provider/Claude/Cli.hs`. `baikai/src/Baikai/Provider/Cli/Internal.hs`
+  calls none, so the async refusal sits beside the others at those call sites.
 
 
 ## Decision Log

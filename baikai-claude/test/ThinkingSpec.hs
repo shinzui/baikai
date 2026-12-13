@@ -69,8 +69,9 @@ tests =
       explicitCompatOverridesDefaultTest,
       thinkingNoneTests,
       anthropicModelsCoverCatalogTest,
-      testGroup "fast-mode catalog facts" [testCase name ((anthropicMessagesCompatFor m ^. #supportsFastMode) @?= fast) | (name, m, _, _, _, fast) <- anthropicModels],
-      testGroup "forced-tool catalog facts" [testCase name ((anthropicMessagesCompatFor m ^. #supportsForcedToolChoice) @?= forced) | (name, m, _, _, forced, _) <- anthropicModels],
+      testGroup "fast-mode catalog facts" [testCase name ((anthropicMessagesCompatFor m ^. #supportsFastMode) @?= fast) | (name, m, _, _, _, fast, _) <- anthropicModels],
+      testGroup "forced-tool catalog facts" [testCase name ((anthropicMessagesCompatFor m ^. #supportsForcedToolChoice) @?= forced) | (name, m, _, _, forced, _, _) <- anthropicModels],
+      testGroup "async-tool catalog facts" [testCase name ((anthropicMessagesCompatFor m ^. #supportsAsyncTools) @?= asyncTools) | (name, m, _, _, _, _, asyncTools) <- anthropicModels],
       samplingTests,
       claude15UsageTests,
       zeroCapFloorTests,
@@ -83,28 +84,30 @@ tests =
 -- request-shaping facts its compat record states. Written out by hand
 -- rather than read off the record, so a catalog refresh that changes a
 -- generation's wire shape fails a row here instead of quietly agreeing
--- with itself. The last column is
--- 'Baikai.Compat.supportsForcedToolChoice'.
+-- with itself. The last three columns are
+-- 'Baikai.Compat.supportsForcedToolChoice',
+-- 'Baikai.Compat.supportsFastMode' and
+-- 'Baikai.Compat.supportsAsyncTools'.
 --
 -- @anthropicModelsCoverCatalogTest@ ties the table to @allModels@, so a
 -- newly curated model cannot arrive unpinned.
-anthropicModels :: [(String, Model, AnthropicThinkingStyle, Bool, Bool, Bool)]
+anthropicModels :: [(String, Model, AnthropicThinkingStyle, Bool, Bool, Bool, Bool)]
 anthropicModels =
-  [ ("claude-fable-5", anthropic_claude_fable_5, AnthropicThinkingAdaptive, False, True, False),
-    ("claude-fable-5-1", anthropic_claude_fable_5_1, AnthropicThinkingAdaptive, False, False, False),
-    ("claude-fable-5-2", anthropic_claude_fable_5_2, AnthropicThinkingAdaptive, False, False, True),
-    ("claude-haiku-4-5", anthropic_claude_haiku_4_5, AnthropicThinkingBudget, True, True, False),
-    ("claude-haiku-5-5", anthropic_claude_haiku_5_5, AnthropicThinkingAdaptive, False, True, False),
-    ("claude-opus-4-5", anthropic_claude_opus_4_5, AnthropicThinkingBudget, True, True, False),
-    ("claude-opus-4-6", anthropic_claude_opus_4_6, AnthropicThinkingAdaptive, True, True, False),
-    ("claude-opus-4-7", anthropic_claude_opus_4_7, AnthropicThinkingAdaptive, False, True, False),
-    ("claude-opus-4-8", anthropic_claude_opus_4_8, AnthropicThinkingAdaptive, False, True, False),
-    ("claude-opus-5", anthropic_claude_opus_5, AnthropicThinkingAdaptive, False, True, True),
-    ("claude-opus-5-5", anthropic_claude_opus_5_5, AnthropicThinkingAdaptive, False, False, True),
-    ("claude-sonnet-4-5", anthropic_claude_sonnet_4_5, AnthropicThinkingBudget, True, True, False),
-    ("claude-sonnet-4-6", anthropic_claude_sonnet_4_6, AnthropicThinkingAdaptive, True, True, False),
-    ("claude-sonnet-5", anthropic_claude_sonnet_5, AnthropicThinkingAdaptive, False, True, False),
-    ("claude-sonnet-5-5", anthropic_claude_sonnet_5_5, AnthropicThinkingAdaptive, False, False, False)
+  [ ("claude-fable-5", anthropic_claude_fable_5, AnthropicThinkingAdaptive, False, True, False, True),
+    ("claude-fable-5-1", anthropic_claude_fable_5_1, AnthropicThinkingAdaptive, False, False, False, True),
+    ("claude-fable-5-2", anthropic_claude_fable_5_2, AnthropicThinkingAdaptive, False, False, True, True),
+    ("claude-haiku-4-5", anthropic_claude_haiku_4_5, AnthropicThinkingBudget, True, True, False, False),
+    ("claude-haiku-5-5", anthropic_claude_haiku_5_5, AnthropicThinkingAdaptive, False, True, False, True),
+    ("claude-opus-4-5", anthropic_claude_opus_4_5, AnthropicThinkingBudget, True, True, False, False),
+    ("claude-opus-4-6", anthropic_claude_opus_4_6, AnthropicThinkingAdaptive, True, True, False, False),
+    ("claude-opus-4-7", anthropic_claude_opus_4_7, AnthropicThinkingAdaptive, False, True, False, False),
+    ("claude-opus-4-8", anthropic_claude_opus_4_8, AnthropicThinkingAdaptive, False, True, False, True),
+    ("claude-opus-5", anthropic_claude_opus_5, AnthropicThinkingAdaptive, False, True, True, True),
+    ("claude-opus-5-5", anthropic_claude_opus_5_5, AnthropicThinkingAdaptive, False, False, True, True),
+    ("claude-sonnet-4-5", anthropic_claude_sonnet_4_5, AnthropicThinkingBudget, True, True, False, False),
+    ("claude-sonnet-4-6", anthropic_claude_sonnet_4_6, AnthropicThinkingAdaptive, True, True, False, False),
+    ("claude-sonnet-5", anthropic_claude_sonnet_5, AnthropicThinkingAdaptive, False, True, False, True),
+    ("claude-sonnet-5-5", anthropic_claude_sonnet_5_5, AnthropicThinkingAdaptive, False, False, False, True)
   ]
 
 thinkingLevels :: [(String, ThinkingLevel)]
@@ -123,7 +126,7 @@ neverExceedsCapTests =
       req <- requestFor model (emptyOptions & #thinking .~ Just level)
       requestMaxTokens req <= model ^. #maxOutputTokens
         @?= True
-  | (name, model, _, _, _, _) <- anthropicModels,
+  | (name, model, _, _, _, _, _) <- anthropicModels,
     (levelName, level) <- thinkingLevels
   ]
 
@@ -144,7 +147,7 @@ styleTests =
           requestMaxTokens req @?= model ^. #maxOutputTokens
           (requestOutputConfig req >>= Messages.effort >>= encodedEffort)
             @?= adaptiveEffort level
-  | (name, model, style, _, _, _) <- anthropicModels,
+  | (name, model, style, _, _, _, _) <- anthropicModels,
     (levelName, level) <- thinkingLevels
   ]
 
@@ -407,7 +410,7 @@ thinkingNoneTests =
               (requestOutputConfig req >>= Messages.effort >>= encodedEffort) @?= Just "low"
               t ^. #mode @?= ThinkingModeAdaptive
               t ^. #adjustments @?= [EffortClamped ThinkingNone "low"]
-      | (name, model, _, _, _, _) <- anthropicModels
+      | (name, model, _, _, _, _, _) <- anthropicModels
       ]
         <> [ testCase "Haiku 5.5 none sends exactly {\"type\":\"disabled\"} and no output_config" $ do
                body <- requestBody anthropic_claude_haiku_5_5 (emptyOptions & #thinking .~ Just ThinkingNone)
@@ -544,7 +547,7 @@ adaptiveEffort = \case
 anthropicModelsCoverCatalogTest :: TestTree
 anthropicModelsCoverCatalogTest =
   testCase "anthropicModels covers exactly the catalog's Anthropic ids" $
-    List.sort [m ^. #modelId | (_, m, _, _, _, _) <- anthropicModels]
+    List.sort [m ^. #modelId | (_, m, _, _, _, _, _) <- anthropicModels]
       @?= List.sort [m ^. #modelId | m <- allModels, m ^. #api == AnthropicMessages]
 
 -- | Sampling parameters against the catalog's own record.
@@ -571,7 +574,7 @@ samplingTests =
               Messages.topP (Messages.messageRequestControls req) @?= Nothing
               filter isSamplingAdjustment (t ^. #adjustments)
                 @?= [SamplingDroppedUnsupportedModel ["temperature", "top_p"]]
-      | (name, model, _, supported, _, _) <- anthropicModels,
+      | (name, model, _, supported, _, _, _) <- anthropicModels,
         let verb = if supported then "forwards temperature and top_p" else "drops temperature and top_p and records it"
       ]
         <> [ testCase "sampling is dropped and recorded even when no thinking level is set" $ do

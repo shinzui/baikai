@@ -203,7 +203,10 @@ data AnthropicGenerationFacts = AnthropicGenerationFacts
     -- | Whether the generation accepts @thinking: {"type": "disabled"}@.
     supportsThinkingDisabled :: !Bool,
     assistantPrefillPolicy :: !AnthropicAssistantPrefillPolicy,
-    fastModeCost :: !(Maybe CatalogCost)
+    fastModeCost :: !(Maybe CatalogCost),
+    -- | Whether the model accepts asynchronous tool results and the
+    -- @wait_20261101@ tool.
+    supportsAsyncTools :: !Bool
   }
   deriving stock (Eq, Show, Generic)
 
@@ -387,21 +390,21 @@ anthropicInclude =
       -- by REV-2 C.1 (docs/reviews/correctness-and-api-review-follow-up.md).
       -- docs/plans/60-... named this id as the one the include set did not
       -- yet carry, and stated the facts it would have to arrive with.
-      ("claude-opus-5", fastAdaptive),
+      ("claude-opus-5", asyncTools fastAdaptive),
       -- 2026-09-23: always-on adaptive thinking; forced tool choice is
       -- rejected. Nondefault sampling is rejected on Claude 4.7 and later;
       -- fast mode is supported on the Claude API.
       -- https://platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5
       -- https://platform.claude.com/docs/en/claude_api_primer
       -- https://platform.claude.com/docs/en/build-with-claude/fast-mode
-      ("claude-opus-5-5", opus55Facts),
+      ("claude-opus-5-5", asyncTools opus55Facts),
       -- 2026-08-27: adaptive-only, sampling parameters rejected with a
       -- 400 — same source.
       -- 2026-12-12: fast mode removed on 2026-11-30; speed "fast" now
       -- returns an error. The fast-mode guide no longer lists this model.
       -- https://platform.claude.com/docs/en/release-notes/overview
       -- https://platform.claude.com/docs/en/build-with-claude/fast-mode
-      ("claude-opus-4-8", adaptiveNoSampling),
+      ("claude-opus-4-8", asyncTools adaptiveNoSampling),
       -- 2026-08-27: adaptive-only, sampling parameters rejected — same source.
       ("claude-opus-4-7", adaptiveNoSampling),
       -- 2026-08-27: accepts both thinking shapes, but the budget shape is
@@ -413,13 +416,13 @@ anthropicInclude =
       -- 2026-08-27: adaptive-only, sampling parameters rejected with a 400.
       -- This is the finding: the retired prefix table did not know this id
       -- and sent it budget_tokens — same source.
-      ("claude-sonnet-5", adaptiveNoSampling),
+      ("claude-sonnet-5", asyncTools adaptiveNoSampling),
       -- 2026-09-29: adaptive thinking on by default; forced tool choice and
       -- nondefault sampling return 400; no fast mode. The "disabled" thinking
       -- type returns 400 too; its lowest setting is "between_tools".
       -- https://platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5
       -- https://platform.claude.com/docs/en/build-with-claude/fast-mode
-      ("claude-sonnet-5-5", adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False),
+      ("claude-sonnet-5-5", asyncTools (adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False)),
       -- 2026-08-27: as claude-opus-4-6 — budget deprecated but functional,
       -- sampling accepted; baikai prefers the non-deprecated shape — same
       -- source. Plan 40 left this membership to a live check that never
@@ -436,19 +439,27 @@ anthropicInclude =
       -- https://platform.claude.com/docs/en/models/haiku-5-5/overview
       -- https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide
       -- https://platform.claude.com/docs/en/build-with-claude/effort
-      ("claude-haiku-5-5", adaptiveNoSampling),
+      ("claude-haiku-5-5", asyncTools adaptiveNoSampling),
       -- 2026-08-27: adaptive-only, sampling parameters rejected — same source.
-      ("claude-fable-5", adaptiveNoSampling & #supportsThinkingDisabled .~ False),
+      ("claude-fable-5", asyncTools (adaptiveNoSampling & #supportsThinkingDisabled .~ False)),
       -- 2026-09-07: always-on adaptive thinking; omit sampling parameters.
       -- https://platform.claude.com/docs/en/models/fable-5-1/whats-new-fable-5-1
-      ("claude-fable-5-1", adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False),
+      ("claude-fable-5-1", asyncTools (adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False)),
       -- 2026-11-20: always-on adaptive thinking, no sampling or forced
       -- tool choice, and double standard rates in fast mode.
       -- https://platform.claude.com/docs/en/models/fable-5-2/migration-guide
       -- https://platform.claude.com/docs/en/build-with-claude/fast-mode
-      ("claude-fable-5-2", adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False & #fastModeCost ?~ CatalogCost 16 80 0.4 20)
+      ("claude-fable-5-2", asyncTools (adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False & #fastModeCost ?~ CatalogCost 16 80 0.4 20))
     ]
   where
+    -- 2026-12-12: async tools (running tool results and the wait_20261101
+    -- tool) are generally available on Fable 5.2, 5.1 and 5, Opus 5.5, 5
+    -- and 4.8, Sonnet 5.5 and 5, and Haiku 5.5. The page's supportedModels
+    -- list omits Opus 4.7, 4.6 and 4.5, Sonnet 4.6 and 4.5, and Haiku 4.5,
+    -- which keep the False default. The Models API reports the same fact
+    -- as capabilities.async_tools.supported.
+    -- https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools
+    asyncTools = #supportsAsyncTools .~ True
     opus55Facts = adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False & #fastModeCost ?~ CatalogCost 8 40 0.4 10
     -- 2026-09-23: Fable 5.1 and Opus 5.5 reject forced choice; older curated
     -- models accept it subject to their separate manual-thinking constraint.
@@ -462,11 +473,11 @@ anthropicInclude =
     -- stack on fast rates.
     -- https://platform.claude.com/docs/en/build-with-claude/fast-mode
     fastAdaptive = adaptiveNoSampling & #fastModeCost ?~ CatalogCost 10 50 1 12.5
-    adaptiveNoSampling = AnthropicGenerationFacts AnthropicThinkingAdaptive False True True AnthropicPrefillUnsupported Nothing
-    adaptiveWithSampling = AnthropicGenerationFacts AnthropicThinkingAdaptive True True True AnthropicPrefillUnsupported Nothing
+    adaptiveNoSampling = AnthropicGenerationFacts AnthropicThinkingAdaptive False True True AnthropicPrefillUnsupported Nothing False
+    adaptiveWithSampling = AnthropicGenerationFacts AnthropicThinkingAdaptive True True True AnthropicPrefillUnsupported Nothing False
     -- https://platform.claude.com/docs/en/api/errors#prefill-not-supported
     -- https://platform.claude.com/docs/en/build-with-claude/thinking#response-prefill-and-forced-tool-use
-    budgetWithSampling = AnthropicGenerationFacts AnthropicThinkingBudget True True True AnthropicPrefillRequiresThinkingOff Nothing
+    budgetWithSampling = AnthropicGenerationFacts AnthropicThinkingBudget True True True AnthropicPrefillRequiresThinkingOff Nothing False
 
 -- | OpenAI curation with a Chat default and explicit Responses overrides.
 openaiSpec :: ProviderSpec
@@ -825,6 +836,7 @@ renderModelCompat (Just (CatalogAnthropicCompat facts)) =
     "        \"supportsFastMode\": " <> jsonBool (maybe False (const True) (facts ^. #fastModeCost)) <> ",",
     "        \"supportsForcedToolChoice\": " <> jsonBool (facts ^. #supportsForcedToolChoice) <> ",",
     "        \"supportsThinkingDisabled\": " <> jsonBool (facts ^. #supportsThinkingDisabled) <> ",",
+    "        \"supportsAsyncTools\": " <> jsonBool (facts ^. #supportsAsyncTools) <> ",",
     "        \"assistantPrefillPolicy\": " <> jsonString (renderPrefillPolicy (facts ^. #assistantPrefillPolicy)),
     "      },"
   ]

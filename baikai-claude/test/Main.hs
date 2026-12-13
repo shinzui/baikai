@@ -769,6 +769,7 @@ rejectsImageToolResultsTest =
                         toolName = "render",
                         content = Vector.singleton (ToolResultImage image),
                         isError = False,
+                        progress = ToolFinished,
                         timestamp = Just (read "2026-06-05 00:00:00 UTC")
                       }
                 )

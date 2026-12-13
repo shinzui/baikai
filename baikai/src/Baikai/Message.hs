@@ -1,3 +1,5 @@
+{-# LANGUAGE OverloadedRecordDot #-}
+
 -- | The conversation message ADT.
 --
 -- A 'Message' is one of three constructors:
@@ -13,7 +15,8 @@
 -- * 'ToolResultMessage' — caller-supplied output for a model-issued
 --   tool call, carrying a 'ToolResultPayload' (the tool-call id it
 --   answers, the tool's name, the result 'content' (text or image), an
---   'isError' flag, and an optional timestamp).
+--   'isError' flag, a 'ToolProgress' saying whether the call is still
+--   running, and an optional timestamp).
 --
 -- There is no 'system' constructor: a system prompt lives on
 -- 'Baikai.Context.Context.systemPrompt', not in the message vector.
@@ -37,6 +40,7 @@ module Baikai.Message
     AssistantPayload (..),
     ToolResultPayload (..),
     ToolResult (..),
+    ToolProgress (..),
     user,
     userData,
     userDataAt,
@@ -60,6 +64,9 @@ module Baikai.Message
     toolResultNow,
     toolResultText,
     toolResultErrorText,
+    toolResultRunningText,
+    toolResultStopped,
+    stoppedToolCallSentence,
     toolResultImage,
     toolResultBlocks,
   )
@@ -75,7 +82,7 @@ import Baikai.Content
   )
 import Baikai.StopReason (StopReason (..))
 import Baikai.Usage (Usage, zeroUsage)
-import Data.Aeson (ToJSON, Value)
+import Data.Aeson (FromJSON (..), ToJSON (..), Value (..), object, withText, (.=))
 import Data.Text (Text)
 import Data.Time (UTCTime, getCurrentTime)
 import Data.Vector (Vector)
@@ -114,18 +121,64 @@ data AssistantPayload = AssistantPayload
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON)
 
+-- | Whether a tool result is the final answer to its call or a note
+-- that the call is still running.
+--
+-- 'ToolRunning' marks an asynchronous tool result: the application
+-- answers a slow call at once, and sends the final result for the same
+-- call id in a later turn. Only providers whose catalog record says so
+-- (Claude Messages models with
+-- 'Baikai.Compat.supportsAsyncTools') can carry one; every other
+-- adapter refuses it locally with 'Baikai.Error.InvalidRequest'. A
+-- running result is never an error: Claude Messages refuses
+-- 'ToolRunning' together with @isError = True@.
+data ToolProgress
+  = -- | The call is finished; @isError@ says whether it failed.
+    ToolFinished
+  | -- | The call is still running; a final result follows later.
+    ToolRunning
+  deriving stock (Eq, Ord, Show, Generic)
+
+instance ToJSON ToolProgress where
+  toJSON ToolFinished = String "finished"
+  toJSON ToolRunning = String "running"
+
+instance FromJSON ToolProgress where
+  parseJSON = withText "ToolProgress" $ \case
+    "finished" -> pure ToolFinished
+    "running" -> pure ToolRunning
+    other -> fail ("unknown tool progress: " <> show other)
+
 -- | Caller-supplied output for a model-issued tool call: the tool-call
 -- id it answers, the tool's name, the result 'content' (text or
--- image), an 'isError' flag, and an optional creation timestamp.
+-- image), an 'isError' flag, whether the call is still running
+-- ('progress'), and an optional creation timestamp.
+--
+-- The JSON encoding omits @progress@ at 'ToolFinished', so a record
+-- written before asynchronous results existed re-encodes byte for byte
+-- and its content digests stay valid (ADR 0019). Like the derived
+-- instance it replaces, it encodes through 'toJSON'.
 data ToolResultPayload = ToolResultPayload
   { toolCallId :: !Text,
     toolName :: !Text,
     content :: !(Vector ToolResultContent),
     isError :: !Bool,
+    progress :: !ToolProgress,
     timestamp :: !(Maybe UTCTime)
   }
   deriving stock (Eq, Show, Generic)
-  deriving anyclass (ToJSON)
+
+instance ToJSON ToolResultPayload where
+  toJSON p =
+    object
+      ( [ "toolCallId" .= p.toolCallId,
+          "toolName" .= p.toolName,
+          "content" .= p.content,
+          "isError" .= p.isError
+        ]
+          <> ["progress" .= p.progress | p.progress /= ToolFinished]
+          <> ["timestamp" .= p.timestamp]
+      )
 
 -- | A caller-produced result for one model-issued tool call.
 --
@@ -135,10 +188,20 @@ data ToolResultPayload = ToolResultPayload
 -- cases.
 data ToolResult = ToolResult
   { content :: !(Vector ToolResultContent),
-    isError :: !Bool
+    isError :: !Bool,
+    -- | 'ToolRunning' for an asynchronous running result; see
+    -- 'toolResultRunningText'. Every other constructor sets
+    -- 'ToolFinished'.
+    progress :: !ToolProgress
   }
   deriving stock (Eq, Show, Generic)
-  deriving anyclass (ToJSON)
+
+instance ToJSON ToolResult where
+  toJSON r =
+    object
+      ( ["content" .= r.content, "isError" .= r.isError]
+          <> ["progress" .= r.progress | r.progress /= ToolFinished]
+      )
 
 -- | Build a one-text-block user message without recording a timestamp.
 -- Prefer 'userAt' when the timestamp matters, or 'userNow' when the
@@ -244,25 +307,27 @@ assistantNow t = do
 -- | Build a tool-result message answering a prior 'AssistantToolCall'
 -- using rich content blocks, without recording a timestamp.
 toolResultMessage :: Text -> Text -> ToolResult -> Message
-toolResultMessage callId name ToolResult {content = blocks, isError = err} =
+toolResultMessage callId name ToolResult {content = blocks, isError = err, progress = prog} =
   ToolResultMessage
     ToolResultPayload
       { toolCallId = callId,
         toolName = name,
         content = blocks,
         isError = err,
+        progress = prog,
         timestamp = Nothing
       }
 
 -- | Build a tool-result message at an explicit timestamp.
 toolResultMessageAt :: UTCTime -> Text -> Text -> ToolResult -> Message
-toolResultMessageAt ts callId name ToolResult {content = blocks, isError = err} =
+toolResultMessageAt ts callId name ToolResult {content = blocks, isError = err, progress = prog} =
   ToolResultMessage
     ToolResultPayload
       { toolCallId = callId,
         toolName = name,
         content = blocks,
         isError = err,
+        progress = prog,
         timestamp = Just ts
       }
 
@@ -299,7 +364,8 @@ toolResult callId name body err =
     name
     ( ToolResult
         { content = V.singleton (ToolResultText (TextContent body)),
-          isError = err
+          isError = err,
+          progress = ToolFinished
         }
     )
 
@@ -312,7 +378,8 @@ toolResultAt ts callId name body err =
     name
     ( ToolResult
         { content = V.singleton (ToolResultText (TextContent body)),
-          isError = err
+          isError = err,
+          progress = ToolFinished
         }
     )
 
@@ -327,7 +394,8 @@ toolResultText :: Text -> ToolResult
 toolResultText body =
   ToolResult
     { content = V.singleton (ToolResultText (TextContent body)),
-      isError = False
+      isError = False,
+      progress = ToolFinished
     }
 
 -- | Error one-text-block tool result.
@@ -335,15 +403,41 @@ toolResultErrorText :: Text -> ToolResult
 toolResultErrorText body =
   ToolResult
     { content = V.singleton (ToolResultText (TextContent body)),
-      isError = True
+      isError = True,
+      progress = ToolFinished
     }
+
+-- | A running one-text-block tool result: the call has started and a
+-- final result for the same call follows in a later turn. Only Claude
+-- Messages models whose catalog record has
+-- 'Baikai.Compat.supportsAsyncTools' accept one; see
+-- 'Baikai.Provider.Registry.runAsyncToolLoop'.
+toolResultRunningText :: Text -> ToolResult
+toolResultRunningText body =
+  ToolResult
+    { content = V.singleton (ToolResultText (TextContent body)),
+      isError = False,
+      progress = ToolRunning
+    }
+
+-- | The final failed result that gives up on a running call. Its text
+-- ends with 'stoppedToolCallSentence', the wording Anthropic documents
+-- for a call whose outcome is unknown. Use it to close out the calls
+-- 'Baikai.Provider.Registry.runAsyncToolLoop' reports as abandoned.
+toolResultStopped :: ToolResult
+toolResultStopped = toolResultErrorText stoppedToolCallSentence
+
+-- | @This tool call was stopped before it finished. Its outcome is unknown.@
+stoppedToolCallSentence :: Text
+stoppedToolCallSentence = "This tool call was stopped before it finished. Its outcome is unknown."
 
 -- | Successful one-image-block tool result.
 toolResultImage :: ImageContent -> ToolResult
 toolResultImage img =
   ToolResult
     { content = V.singleton (ToolResultImage img),
-      isError = False
+      isError = False,
+      progress = ToolFinished
     }
 
 -- | Tool result with explicit content blocks and error flag.
@@ -351,5 +445,6 @@ toolResultBlocks :: Vector ToolResultContent -> Bool -> ToolResult
 toolResultBlocks blocks err =
   ToolResult
     { content = blocks,
-      isError = err
+      isError = err,
+      progress = ToolFinished
     }

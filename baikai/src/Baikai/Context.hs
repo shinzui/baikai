@@ -1,3 +1,5 @@
+{-# LANGUAGE OverloadedRecordDot #-}
+
 -- | The 'Context' record — the part of a request that defines the
 -- conversation: the optional system prompt, the message vector, and
 -- the declared tools the model may invoke.
@@ -18,9 +20,14 @@ module Baikai.Context
     systemPrompt,
     messages,
     tools,
+    waitTool,
     emptyContext,
     refuseAssistantDataHistory,
     refuseAssistantReplayHistory,
+    isWaitCall,
+    hasAsyncToolHistory,
+    asyncToolHistoryRefusal,
+    refuseAsyncToolHistory,
     contextOf,
     systemUser,
     addUser,
@@ -33,13 +40,14 @@ where
 
 import Baikai.Content (AssistantContent (..), ToolCall (..), isCutOffToolCall)
 import Baikai.Error (BaikaiError, unsupportedFeature)
-import Baikai.Message (Message (..), ToolResult, toolResultErrorText, toolResultFromCallNow, toolResultText, user)
+import Baikai.Message (Message (..), ToolProgress (..), ToolResult, ToolResultPayload (..), toolResultErrorText, toolResultFromCallNow, toolResultText, user)
 import Baikai.Response (Response (..), responseError, responseMessage)
-import Baikai.Tool (Tool)
+import Baikai.Tool (Tool, WaitTool)
 import Control.Applicative ((<|>))
 import Control.Lens ((&), (.~), (^.))
-import Data.Aeson (ToJSON)
+import Data.Aeson (ToJSON (..), object, (.=))
 import Data.Generics.Labels ()
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Vector (Vector)
@@ -49,17 +57,31 @@ import GHC.Generics (Generic)
 data Context = Context
   { systemPrompt :: !(Maybe Text),
     messages :: !(Vector Message),
-    tools :: !(Vector Tool)
+    tools :: !(Vector Tool),
+    -- | Claude's built-in @wait@ tool, declared for asynchronous tool
+    --   results ('Baikai.Tool.WaitTool'). Like @tools@ it is
+    --   conversation-stable: declare it from the first request.
+    --   'Nothing' (the default) sends nothing.
+    waitTool :: !(Maybe WaitTool)
   }
   deriving stock (Eq, Show, Generic)
-  deriving anyclass (ToJSON)
+
+-- | The JSON omits @waitTool@ when it is 'Nothing', so a context
+-- without asynchronous tools encodes as it did before the field existed.
+instance ToJSON Context where
+  toJSON c =
+    object
+      ( ["systemPrompt" .= systemPrompt c, "messages" .= messages c, "tools" .= tools c]
+          <> maybe [] (\w -> ["waitTool" .= w]) (waitTool c)
+      )
 
 emptyContext :: Context
 emptyContext =
   Context
     { systemPrompt = Nothing,
       messages = V.empty,
-      tools = V.empty
+      tools = V.empty,
+      waitTool = Nothing
     }
 
 instance Semigroup Context where
@@ -67,7 +89,8 @@ instance Semigroup Context where
     Context
       { systemPrompt = systemPrompt a <|> systemPrompt b,
         messages = messages a <> messages b,
-        tools = tools a <> tools b
+        tools = tools a <> tools b,
+        waitTool = waitTool a <|> waitTool b
       }
 
 instance Monoid Context where
@@ -190,3 +213,43 @@ refuseAssistantReplayHistory ctx =
   case [() | AssistantMessage p <- V.toList (ctx ^. #messages), AssistantReplay _ <- V.toList (p ^. #content)] of
     [] -> Right ()
     _ -> Left (unsupportedFeature "messages" "This transport cannot replay opaque Responses timing items")
+
+-- | Whether @call@ is a call to Claude's built-in @wait@ tool: the
+-- context declares 'waitTool' and the call is named @wait@. The name
+-- alone is unambiguous because the Claude adapter refuses a caller tool
+-- named @wait@ alongside the wait tool.
+isWaitCall :: Context -> ToolCall -> Bool
+isWaitCall ctx ToolCall {name = callName} =
+  case waitTool ctx of
+    Just _ -> callName == "wait"
+    Nothing -> False
+
+-- | Whether the history holds an asynchronous tool result: a running
+-- result ('Baikai.Message.ToolRunning'), or a second result for a call
+-- id that already has one.
+hasAsyncToolHistory :: Context -> Bool
+hasAsyncToolHistory ctx = go Set.empty (V.toList (messages ctx))
+  where
+    go _ [] = False
+    go seen (ToolResultMessage p : rest)
+      | p.progress == ToolRunning = True
+      | p.toolCallId `Set.member` seen = True
+      | otherwise = go (Set.insert p.toolCallId seen) rest
+    go seen (_ : rest) = go seen rest
+
+-- | The error adapters without asynchronous tool results report; the
+-- argument is the request path at fault (@waitTool@ or @messages@).
+asyncToolHistoryRefusal :: Text -> BaikaiError
+asyncToolHistoryRefusal path =
+  unsupportedFeature
+    path
+    "this provider does not support asynchronous tool results; use a Claude Messages model whose catalog record has supportsAsyncTools"
+
+-- | Refuse a declared 'waitTool' or asynchronous tool history before
+-- dispatch, on transports that cannot carry them. Every adapter except
+-- Claude Messages calls this beside 'refuseAssistantReplayHistory'.
+refuseAsyncToolHistory :: Context -> Either BaikaiError ()
+refuseAsyncToolHistory ctx
+  | Just _ <- waitTool ctx = Left (asyncToolHistoryRefusal "waitTool")
+  | hasAsyncToolHistory ctx = Left (asyncToolHistoryRefusal "messages")
+  | otherwise = Right ()

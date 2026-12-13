@@ -28,6 +28,7 @@ import Baikai.Compat
     AnthropicMessagesCompat
       ( assistantPrefillPolicy,
         sendSessionAffinityHeaders,
+        supportsAsyncTools,
         supportsCacheControlOnTools,
         supportsFastMode,
         supportsForcedToolChoice,
@@ -184,6 +185,7 @@ parseAnthropicCompat o = do
   forced <- o .:? "supportsForcedToolChoice" .!= d.supportsForcedToolChoice
   disabled <- o .:? "supportsThinkingDisabled" .!= d.supportsThinkingDisabled
   prefill <- traverse parsePrefillPolicy =<< o .:? "assistantPrefillPolicy"
+  asyncTools <- o .:? "supportsAsyncTools" .!= d.supportsAsyncTools
   pure
     d
       { supportsLongCacheRetention = slcr,
@@ -194,7 +196,8 @@ parseAnthropicCompat o = do
         supportsFastMode = fast,
         supportsForcedToolChoice = forced,
         supportsThinkingDisabled = disabled,
-        assistantPrefillPolicy = prefill
+        assistantPrefillPolicy = prefill,
+        supportsAsyncTools = asyncTools
       }
 
 parsePrefillPolicy :: Text -> Parser AnthropicAssistantPrefillPolicy
@@ -525,6 +528,7 @@ renderModule entries =
         "    AnthropicMessagesCompat",
         "      ( assistantPrefillPolicy,",
         "        sendSessionAffinityHeaders,",
+        "        supportsAsyncTools,",
         "        supportsCacheControlOnTools,",
         "        supportsFastMode,",
         "        supportsForcedToolChoice,",
@@ -735,7 +739,8 @@ renderCompat = \case
       "              supportsSamplingParameters = " <> renderBool c.supportsSamplingParameters <> ",",
       "              supportsFastMode = " <> renderBool c.supportsFastMode <> ",",
       "              supportsForcedToolChoice = " <> renderBool c.supportsForcedToolChoice <> ",",
-      "              supportsThinkingDisabled = " <> renderBool c.supportsThinkingDisabled <> maybe "" (const ",") c.assistantPrefillPolicy
+      "              supportsThinkingDisabled = " <> renderBool c.supportsThinkingDisabled <> ",",
+      "              supportsAsyncTools = " <> renderBool c.supportsAsyncTools <> maybe "" (const ",") c.assistantPrefillPolicy
     ]
       <> maybe [] (\policy -> ["              assistantPrefillPolicy = Just " <> Text.pack (show policy)]) c.assistantPrefillPolicy
       <> ["            }"]

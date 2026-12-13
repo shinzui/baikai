@@ -22,6 +22,8 @@ module Baikai.Tool
     mkTool,
     ToolChoice (..),
     emptyTool,
+    WaitTool (..),
+    defaultWaitTool,
   )
 where
 
@@ -39,6 +41,7 @@ import Data.Aeson
 import Data.Text (Text)
 import Data.Text qualified as Text
 import GHC.Generics (Generic)
+import Numeric.Natural (Natural)
 
 -- | A caller-declared tool. @parameters@ holds a JSON Schema; the
 -- provider-side encoders pass it through unchanged.
@@ -102,3 +105,28 @@ emptyTool =
       description = Text.empty,
       parameters = Null
     }
+
+-- | Claude's built-in client tool @wait@, which lets the model pause
+-- until a running asynchronous tool call finishes.
+--
+-- Declare it on 'Baikai.Context.waitTool' from the first request of a
+-- conversation: Anthropic requires it on every request whose history
+-- carries a running or late tool result, and adding it later breaks the
+-- cached prefix and the model's preserved thinking. Only Claude
+-- Messages models whose catalog record has
+-- 'Baikai.Compat.supportsAsyncTools' accept it; every other adapter
+-- refuses it with 'Baikai.Error.InvalidRequest'.
+--
+-- @maxWaitSeconds@ is the longest one wait may last, from 1 to 86400
+-- seconds. The provider tells the model the value but does not enforce
+-- it; 'Baikai.Provider.Registry.runAsyncToolLoop' uses it to bound how
+-- long it holds a wait answer.
+newtype WaitTool = WaitTool
+  { maxWaitSeconds :: Maybe Natural
+  }
+  deriving stock (Eq, Show, Generic)
+  deriving anyclass (FromJSON, ToJSON)
+
+-- | The wait tool with no declared limit.
+defaultWaitTool :: WaitTool
+defaultWaitTool = WaitTool {maxWaitSeconds = Nothing}

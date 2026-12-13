@@ -5,6 +5,7 @@ module Main (main) where
 
 import AgentAssetsSpec qualified
 import AgentSpec qualified
+import AsyncToolsSpec qualified
 import Baikai
 import Baikai.Models.Generated
 import Baikai.Prelude
@@ -110,6 +111,7 @@ main = do
       [ tests,
         AgentAssetsSpec.tests,
         AgentSpec.tests,
+        AsyncToolsSpec.tests,
         CatalogSpec.tests,
         CliInternalSpec.tests,
         CliProcessSpec.tests,

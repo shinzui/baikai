@@ -121,7 +121,8 @@ expectedAnthropic =
                             supportsForcedToolChoice = True,
                             supportsThinkingDisabled = True,
                             assistantPrefillPolicy = AnthropicPrefillRequiresThinkingOff,
-                            fastModeCost = Nothing
+                            fastModeCost = Nothing,
+                            supportsAsyncTools = False
                           }
                       )
                   )
@@ -332,6 +333,7 @@ tests =
                 "        \"supportsFastMode\": false,",
                 "        \"supportsForcedToolChoice\": true,",
                 "        \"supportsThinkingDisabled\": true,",
+                "        \"supportsAsyncTools\": false,",
                 "        \"assistantPrefillPolicy\": \"requires-thinking-off\"",
                 "      },"
               ]

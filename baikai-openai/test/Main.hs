@@ -1,5 +1,6 @@
 module Main (main) where
 
+import AsyncHistorySpec qualified
 import Baikai
 import Baikai.Agent
   ( AgentCapability (..),
@@ -77,6 +78,7 @@ main =
       "Baikai.Provider.OpenAI"
       [ NativeCacheSpec.tests,
         DataInputSpec.tests,
+        AsyncHistorySpec.tests,
         commandRenderingTest,
         effortRenderingTests,
         safetyRefusalTest,
@@ -953,6 +955,7 @@ rejectsImageToolResultsTest =
                         toolName = "render",
                         content = Vector.singleton (ToolResultImage image),
                         isError = False,
+                        progress = ToolFinished,
                         timestamp = Just (read "2026-06-05 00:00:00 UTC")
                       }
                 )

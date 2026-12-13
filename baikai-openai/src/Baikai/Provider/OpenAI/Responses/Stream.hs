@@ -59,7 +59,7 @@ liveResponsesDriver = responsesSseStreamValueWithHeaders
 openaiResponsesStreamWith :: SseDriver -> Model -> Context -> Options -> Stream IO E.AssistantMessageEvent
 openaiResponsesStreamWith driver m ctx opts = Stream.concatEffect $ do
   setup <- trySync $ do
-    either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx)
+    either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAsyncToolHistory ctx)
     req <- either (throwIO . invalidRequest) pure (R.mapRequest m ctx opts)
     let url = resolvedUrl m
     case Url.baseUrlProblem url of

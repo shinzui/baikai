@@ -12,6 +12,7 @@ import Baikai.Compat
     AnthropicMessagesCompat
       ( assistantPrefillPolicy,
         sendSessionAffinityHeaders,
+        supportsAsyncTools,
         supportsCacheControlOnTools,
         supportsFastMode,
         supportsForcedToolChoice,
@@ -106,6 +107,7 @@ anthropic_claude_fable_5 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = False,
+              supportsAsyncTools = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -144,6 +146,7 @@ anthropic_claude_fable_5_1 =
               supportsFastMode = False,
               supportsForcedToolChoice = False,
               supportsThinkingDisabled = False,
+              supportsAsyncTools = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -190,6 +193,7 @@ anthropic_claude_fable_5_2 =
               supportsFastMode = True,
               supportsForcedToolChoice = False,
               supportsThinkingDisabled = False,
+              supportsAsyncTools = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -228,6 +232,7 @@ anthropic_claude_haiku_4_5 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = False,
               assistantPrefillPolicy = Just AnthropicPrefillRequiresThinkingOff
             }
     }
@@ -266,6 +271,7 @@ anthropic_claude_haiku_5_5 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -304,6 +310,7 @@ anthropic_claude_opus_4_5 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = False,
               assistantPrefillPolicy = Just AnthropicPrefillRequiresThinkingOff
             }
     }
@@ -342,6 +349,7 @@ anthropic_claude_opus_4_6 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = False,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -380,6 +388,7 @@ anthropic_claude_opus_4_7 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = False,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -418,6 +427,7 @@ anthropic_claude_opus_4_8 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -464,6 +474,7 @@ anthropic_claude_opus_5 =
               supportsFastMode = True,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -510,6 +521,7 @@ anthropic_claude_opus_5_5 =
               supportsFastMode = True,
               supportsForcedToolChoice = False,
               supportsThinkingDisabled = False,
+              supportsAsyncTools = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -548,6 +560,7 @@ anthropic_claude_sonnet_4_5 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = False,
               assistantPrefillPolicy = Just AnthropicPrefillRequiresThinkingOff
             }
     }
@@ -586,6 +599,7 @@ anthropic_claude_sonnet_4_6 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = False,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -624,6 +638,7 @@ anthropic_claude_sonnet_5 =
               supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
+              supportsAsyncTools = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }
@@ -662,6 +677,7 @@ anthropic_claude_sonnet_5_5 =
               supportsFastMode = False,
               supportsForcedToolChoice = False,
               supportsThinkingDisabled = False,
+              supportsAsyncTools = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
             }
     }

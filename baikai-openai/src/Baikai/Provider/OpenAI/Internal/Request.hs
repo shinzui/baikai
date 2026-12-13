@@ -54,7 +54,7 @@ mapRequest ::
 mapRequest m ctx opts = do
   when (opts ^. #thinking == Just ThinkingPersistent) (Left "OpenAI Chat Completions does not support persistent reasoning")
   _ <- Cache.chatCachePlan m opts
-  either (Left . Error.message) pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx)
+  either (Left . Error.message) pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx >> Context.refuseAsyncToolHistory ctx)
   let capability = openaiCompletionsCompatFor m
       forced = case opts ^. #toolChoice of
         Just Tool.ToolChoiceRequired -> True

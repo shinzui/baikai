@@ -66,7 +66,7 @@ data PreparedRequest = PreparedRequest
 
 mapRequest :: Model -> Context -> Options -> Either Text PreparedRequest
 mapRequest m ctx opts = do
-  either (Left . Error.message) pure (Context.refuseAssistantDataHistory ctx)
+  either (Left . Error.message) pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAsyncToolHistory ctx)
   unless (normaliseApi m.api == OpenAIResponses) (Left "Responses requires Model.api = OpenAIResponses")
   let compat = openaiResponsesCompatFor m
       (reasoning, translation) = thinkingFields m opts

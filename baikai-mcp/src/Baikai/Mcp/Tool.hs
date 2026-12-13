@@ -58,7 +58,7 @@ import Baikai.Mcp.Content
 import Baikai.Mcp.JsonSchema
 import Baikai.Mcp.Protocol
 import Baikai.Mcp.Transport (ParamHeader, paramHeader, validParamName)
-import Baikai.Message (Message, ToolResult (..), toolResultMessage)
+import Baikai.Message (Message, ToolProgress (ToolFinished), ToolResult (..), toolResultMessage)
 import Baikai.Tool (Tool, mkTool)
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as Aeson
@@ -398,7 +398,7 @@ data ToolResultProjection = ToolResultProjection
 projectToolResult :: McpToolResult -> ToolResultProjection
 projectToolResult r =
   ToolResultProjection
-    { toolResult = ToolResult {content = Vector.fromList (projected <> structuredText), isError = r.isError},
+    { toolResult = ToolResult {content = Vector.fromList (projected <> structuredText), isError = r.isError, progress = ToolFinished},
       unprojected = [b | (b, Nothing) <- zip r.content (map project r.content)]
     }
   where

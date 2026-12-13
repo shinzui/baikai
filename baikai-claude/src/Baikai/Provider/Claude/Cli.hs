@@ -229,7 +229,7 @@ runClaudeCli cfg m ctx opts = do
   case opts ^. #thinking of
     Just ThinkingPersistent -> Control.Exception.throwIO (invalidRequest "Claude Code does not support persistent reasoning")
     _ -> pure ()
-  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx)
+  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx >> Context.refuseAsyncToolHistory ctx)
   let (exe, args) = claudeCliCommand cfg m ctx opts
   start <- getCurrentTime
   executed <-

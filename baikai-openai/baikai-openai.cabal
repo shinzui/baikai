@@ -109,6 +109,7 @@ test-suite baikai-openai-test
   hs-source-dirs: test
   main-is: Main.hs
   other-modules:
+    AsyncHistorySpec
     BillingSpec
     CliCancellationSpec
     CliEvidenceSpec

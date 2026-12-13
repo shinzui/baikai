@@ -61,7 +61,8 @@ module Baikai.Compat
         supportsForcedToolChoice,
         supportsThinkingDisabled,
         supportsSamplingParameters,
-        assistantPrefillPolicy
+        assistantPrefillPolicy,
+        supportsAsyncTools
       ),
     AnthropicAssistantPrefillPolicy (..),
     AnthropicThinkingStyle (..),
@@ -356,7 +357,15 @@ data AnthropicMessagesCompat = AnthropicMessagesCompat
     -- @Baikai.Provider.Claude.Internal.Request.computeThinking@.
     supportsThinkingDisabled :: !Bool,
     -- | A missing policy preserves pass-through for unannotated models.
-    assistantPrefillPolicy :: !(Maybe AnthropicAssistantPrefillPolicy)
+    assistantPrefillPolicy :: !(Maybe AnthropicAssistantPrefillPolicy),
+    -- | Whether this model accepts asynchronous tool results: a
+    --   @tool_result@ with @"status": "running"@, a later result for the
+    --   same call, and the built-in @wait_20261101@ tool. Defaults to
+    --   False; unannotated and legacy records do not establish support,
+    --   and the Claude adapter refuses async history and a declared
+    --   'Baikai.Context.waitTool' locally when it is False. Consumed by
+    --   @Baikai.Provider.Claude.Internal.Request.mapRequest@.
+    supportsAsyncTools :: !Bool
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON)
@@ -373,11 +382,12 @@ defaultAnthropicMessagesCompat =
       supportsFastMode = False,
       supportsForcedToolChoice = True,
       supportsThinkingDisabled = False,
-      assistantPrefillPolicy = Nothing
+      assistantPrefillPolicy = Nothing,
+      supportsAsyncTools = False
     }
 
--- | Older persisted models predate the fast-mode, forced-choice and
--- disabled-thinking capabilities.
+-- | Older persisted models predate the fast-mode, forced-choice,
+-- disabled-thinking and async-tool capabilities.
 instance FromJSON AnthropicMessagesCompat where
   parseJSON = withObject "AnthropicMessagesCompat" $ \o ->
     AnthropicMessagesCompat
@@ -390,6 +400,7 @@ instance FromJSON AnthropicMessagesCompat where
       <*> o .:? "supportsForcedToolChoice" .!= True
       <*> o .:? "supportsThinkingDisabled" .!= False
       <*> o .:? "assistantPrefillPolicy"
+      <*> o .:? "supportsAsyncTools" .!= False
 
 -- | Pick a sensible compat record for an unknown OpenAI-compatible
 -- host based on its @baseUrl@. Falls back to

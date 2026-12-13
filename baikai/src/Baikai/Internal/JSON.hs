@@ -26,7 +26,7 @@ parseMessage = withObject "Message" $ \o -> do
   case tag :: Text of
     "AssistantMessage" -> M.AssistantMessage <$> parseAssistant v
     "UserMessage" -> withObject "UserPayload" (\d -> M.UserMessage <$> (M.UserPayload <$> d .: "content" <*> d .:? "timestamp")) v
-    "ToolResultMessage" -> withObject "ToolResultPayload" (\d -> M.ToolResultMessage <$> (M.ToolResultPayload <$> d .: "toolCallId" <*> d .: "toolName" <*> d .: "content" <*> d .: "isError" <*> d .:? "timestamp")) v
+    "ToolResultMessage" -> withObject "ToolResultPayload" (\d -> M.ToolResultMessage <$> (M.ToolResultPayload <$> d .: "toolCallId" <*> d .: "toolName" <*> d .: "content" <*> d .: "isError" <*> d .:? "progress" .!= M.ToolFinished <*> d .:? "timestamp")) v
     _ -> fail "unknown message tag"
 
 parseUsage :: Value -> Parser U.Usage

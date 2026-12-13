@@ -177,7 +177,7 @@ completeReviewedCodexCli ::
   Options ->
   IO (Either Text CodexHookTurn)
 completeReviewedCodexCli session ctx opts = do
-  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx)
+  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx >> Context.refuseAsyncToolHistory ctx)
   runReviewedCodexTurn session (codexCliPrompt ctx) (renderThinkingLevel <$> opts ^. #thinking) (requestedSchema opts)
 
 modelArgs :: Model -> [String]
@@ -301,7 +301,7 @@ compactJson = Text.unpack . Internal.decodeUtf8Lenient . LBS.toStrict . Aeson.en
 
 runCodexCli :: CodexCliConfig -> Model -> Context -> Options -> IO Resp.Response
 runCodexCli cfg m ctx opts = do
-  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx)
+  either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx >> Context.refuseAsyncToolHistory ctx)
   let schema = requestedSchema opts
       -- The envelope names the schema itself where the spawned vector
       -- names its temporary file: the random path would make the
