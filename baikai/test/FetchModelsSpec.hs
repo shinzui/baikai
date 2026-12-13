@@ -213,7 +213,7 @@ tests =
               expected
                 | mid == "claude-opus-5-5" = Just (CatalogCost 8 40 0.4 10)
                 | mid == "claude-fable-5-2" = Just (CatalogCost 16 80 0.4 20)
-                | mid `elem` ["claude-opus-5", "claude-opus-4-8"] = Just (CatalogCost 10 50 1 12.5)
+                | mid == "claude-opus-5" = Just (CatalogCost 10 50 1 12.5)
                 | otherwise = Nothing
           map (^. #fastModeCost) (refreshed ^. #models) @?= [expected]
           case Aeson.eitherDecode (BSL.fromStrict (renderCatalog refreshed)) of
@@ -225,6 +225,8 @@ tests =
         forM_
           [ (openaiSpec, "gpt-6.3-astra", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 16 60 0.8 20) (Just 40)] (Just 20)),
             (openaiSpec, "gpt-6-astra", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 20 75 2 25) Nothing] Nothing),
+            (openaiSpec, "gpt-5.6-sol", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 10 45 1 12.5) Nothing] Nothing),
+            (openaiSpec, "gpt-5.6", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 10 45 1 12.5) Nothing] Nothing),
             (openaiSpec, "gpt-6-sol", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 4 15 0.4 5) Nothing] Nothing),
             (openaiSpec, "gpt-6-luna", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 0.2 0.75 0.02 0.25) (Just 0.5)] (Just 0.25)),
             (anthropicSpec, "claude-fable-5-1", Model.PricingPolicy [] (Just 20)),

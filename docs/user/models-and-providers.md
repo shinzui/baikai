@@ -306,7 +306,8 @@ uncurated service tier. [OpenAI prompt caching](https://developers.openai.com/ap
 
 The refresh also adds the 272,000-token pricing tier for GPT-5.6 Sol and
 its `gpt-5.6` alias, GPT-5.6 Terra, and GPT-5.6 Luna. The Sol and alias rates
-reflect OpenAI's promotion through 2026-11-30. Messages estimates now use
+reflected OpenAI's promotion through 2026-11-30; the December 12 refresh
+restores the standard rates (see below). Messages estimates now use
 the published one-hour cache-write prices for Fable 5, Haiku 4.5, Opus 4.5
 through 4.7, and Sonnet 4.5, 4.6 and 5. [GPT-5.6 Sol pricing](https://developers.openai.com/api/docs/models/gpt-5.6-sol)
 [GPT-5.6 Terra pricing](https://developers.openai.com/api/docs/models/gpt-5.6-terra)
@@ -356,10 +357,62 @@ an unchanged signed thinking block. [Redacted results](../validation/plan-105/sm
 OpenAI shut down `gpt-4.1-nano`, `o1`, `o3-mini` and `o4-mini` on 2026-10-23.
 Their bindings compile and still appear in the catalog. Requests to the
 standard OpenAI API fail. OpenAI schedules `gpt-5`, `gpt-5-mini`, `gpt-5-nano`
-and `o3` for shutdown on 2026-12-11.
+and `o3` for shutdown on 2026-12-11; that shutdown has now taken effect (see the
+December 12 refresh below).
 [Plan 89](../plans/89-carry-the-claude-sonnet-4-5-binding-through-its-retirement-without-silent-catalog-removal.md)
 tracks compile-time warnings and compatibility through removal.
 [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
+
+### December 12 catalog refresh
+
+Neither provider released a model after GPT-6.3 Astra and Fable 5.2. The
+OpenAI [model list](https://developers.openai.com/api/docs/models/all) and
+[changelog](https://developers.openai.com/api/docs/changelog), and the Anthropic
+[model overview](https://platform.claude.com/docs/en/models/overview) and
+[release notes](https://platform.claude.com/docs/en/release-notes/overview),
+were checked on 2026-12-12. The refresh corrects two shipped bindings:
+
+- **`openai_gpt_5_6` and `openai_gpt_5_6_sol`:** OpenAI's promotion ended on
+  2026-11-30. Standard rates per million input, output, cache-read and
+  30-minute cache-write tokens are $5, $30, $0.50 and $6.25. Above 272,000
+  input tokens the whole request costs $10, $45, $1 and $12.50. From
+  2026-12-01 until this release, estimates for these bindings were too low:
+  by 20% for input and cache tokens and by a third for output.
+  [OpenAI pricing](https://developers.openai.com/api/docs/pricing)
+- **`anthropic_claude_opus_4_8`:** Anthropic removed fast mode from Opus 4.8
+  on 2026-11-30, and requests with `speed: "fast"` now return an error. The
+  binding no longer advertises fast mode or fast rates. `SpeedFast` is now
+  dropped and recorded as `fast_mode_dropped_unsupported_model`, so the request
+  runs at standard speed instead of failing. Use Opus 5.5 for fast mode.
+  [Fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode)
+
+Retirements reached several shipped bindings. They still compile, and requests
+through them fail:
+
+- `anthropic_claude_sonnet_4_5` has been retired since 2026-11-30.
+- `openai_gpt_5`, `openai_gpt_5_mini`, `openai_gpt_5_nano` and `openai_o3`
+  have been shut down since 2026-12-11.
+- `openai_gpt_4_1_nano`, `openai_o1`, `openai_o3_mini` and `openai_o4_mini`
+  have been shut down since 2026-10-23.
+
+Further shutdowns are scheduled. Anthropic deprecated
+`anthropic_claude_opus_4_5` on 2026-11-23 and retires it on 2027-01-22.
+OpenAI shuts down `gpt-4o`, `gpt-4o-mini`, `gpt-4.1` and `gpt-4.1-mini` on
+2027-01-14, and `gpt-5.1` and `gpt-5.4-nano` on 2027-04-01.
+[Anthropic deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations)
+[OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
+
+models.dev no longer lists any of the nine retired or shut-down IDs above, so
+`baikai-fetch-models` omits them from its candidate output. The committed JSON
+keeps them, so the bindings stay unchanged. Until
+[plan 89](../plans/89-carry-the-claude-sonnet-4-5-binding-through-its-retirement-without-silent-catalog-removal.md)
+adds retained entries and deprecation pragmas, a refresh must copy only the
+verified changes rather than replacing the files with fetched output.
+
+Claude Mythos 5.2 (limited availability, 2026-11-09) and the
+`gpt-6.3-astra-healthcare` configuration for eligible customers are not in the
+catalog. Anthropic API version `2026-10-21` rejects every sampling parameter.
+This does not affect baikai, which sends `anthropic-version: 2023-06-01`.
 
 ### GPT-6.3 Astra
 
@@ -784,8 +837,8 @@ knows will fail, and records
 `Options.speed` is an Anthropic Messages preference. `Nothing` omits the field;
 `Just SpeedStandard` explicitly sends standard speed. `Just SpeedFast` sends fast
 speed and the `fast-mode-2026-02-01` beta header when the model's compatibility
-record has `supportsFastMode = True`. The current catalog enables Opus 5.5,
-Opus 5, and Opus 4.8. Other Anthropic models omit fast speed and record
+record has `supportsFastMode = True`. The current catalog enables Fable 5.2,
+Opus 5.5, and Opus 5. Opus 4.8 lost fast mode on 2026-11-30. Other Anthropic models omit fast speed and record
 `fast_mode_dropped_unsupported_model` in translation evidence; this does not
 weaken thinking or trigger the strict thinking gate. OpenAI and CLI providers
 omit this option. Model and caller header overrides still take precedence.

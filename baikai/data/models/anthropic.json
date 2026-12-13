@@ -218,13 +218,12 @@
       },
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "fastModeCost": {"input": 10.0, "output": 50.0, "cacheRead": 1.0, "cacheWrite": 12.5},
       "pricingPolicy": {"inputTiers": [], "longCacheWriteCost": 10.0},
       "compat": {
         "kind": "anthropic-messages",
         "thinkingStyle": "adaptive",
         "supportsSamplingParameters": false,
-        "supportsFastMode": true,
+        "supportsFastMode": false,
         "supportsForcedToolChoice": true,
         "supportsThinkingDisabled": true,
         "assistantPrefillPolicy": "unsupported"

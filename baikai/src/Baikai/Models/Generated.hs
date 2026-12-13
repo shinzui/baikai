@@ -402,15 +402,7 @@ anthropic_claude_opus_4_8 =
             cacheReadCost = 1 % 2,
             cacheWriteCost = 25 % 4
           },
-      fastModeCost =
-        Just
-          ( ModelCost
-              { inputCost = 10 % 1,
-                outputCost = 50 % 1,
-                cacheReadCost = 1 % 1,
-                cacheWriteCost = 25 % 2
-              }
-          ),
+      fastModeCost = Nothing,
       pricingPolicy = Just (PricingPolicy [] (Just (10 % 1))),
       contextWindow = 1000000,
       maxOutputTokens = 128000,
@@ -423,7 +415,7 @@ anthropic_claude_opus_4_8 =
               sendSessionAffinityHeaders = False,
               thinkingStyle = AnthropicThinkingAdaptive,
               supportsSamplingParameters = False,
-              supportsFastMode = True,
+              supportsFastMode = False,
               supportsForcedToolChoice = True,
               supportsThinkingDisabled = True,
               assistantPrefillPolicy = Just AnthropicPrefillUnsupported
@@ -1093,13 +1085,13 @@ openai_gpt_5_6 =
       outputKind = GenerativeOutput,
       cost =
         ModelCost
-          { inputCost = 4 % 1,
-            outputCost = 20 % 1,
-            cacheReadCost = 2 % 5,
-            cacheWriteCost = 5 % 1
+          { inputCost = 5 % 1,
+            outputCost = 30 % 1,
+            cacheReadCost = 1 % 2,
+            cacheWriteCost = 25 % 4
           },
       fastModeCost = Nothing,
-      pricingPolicy = Just (PricingPolicy [InputPriceTier 272000 (ModelCost (8 % 1) (30 % 1) (4 % 5) (10 % 1)) Nothing] Nothing),
+      pricingPolicy = Just (PricingPolicy [InputPriceTier 272000 (ModelCost (10 % 1) (45 % 1) (1 % 1) (25 % 2)) Nothing] Nothing),
       contextWindow = 1050000,
       maxOutputTokens = 128000,
       headers = Map.empty,
@@ -1159,13 +1151,13 @@ openai_gpt_5_6_sol =
       outputKind = GenerativeOutput,
       cost =
         ModelCost
-          { inputCost = 4 % 1,
-            outputCost = 20 % 1,
-            cacheReadCost = 2 % 5,
-            cacheWriteCost = 5 % 1
+          { inputCost = 5 % 1,
+            outputCost = 30 % 1,
+            cacheReadCost = 1 % 2,
+            cacheWriteCost = 25 % 4
           },
       fastModeCost = Nothing,
-      pricingPolicy = Just (PricingPolicy [InputPriceTier 272000 (ModelCost (8 % 1) (30 % 1) (4 % 5) (10 % 1)) Nothing] Nothing),
+      pricingPolicy = Just (PricingPolicy [InputPriceTier 272000 (ModelCost (10 % 1) (45 % 1) (1 % 1) (25 % 2)) Nothing] Nothing),
       contextWindow = 1050000,
       maxOutputTokens = 128000,
       headers = Map.empty,

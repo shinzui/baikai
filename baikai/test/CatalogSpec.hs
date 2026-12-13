@@ -142,7 +142,7 @@ expectedAnthropicFacts =
     ("claude-opus-4-5", (AnthropicThinkingBudget, True, True, False, True, Just AnthropicPrefillRequiresThinkingOff)),
     ("claude-opus-4-6", (AnthropicThinkingAdaptive, True, True, False, True, Just AnthropicPrefillUnsupported)),
     ("claude-opus-4-7", (AnthropicThinkingAdaptive, False, True, False, True, Just AnthropicPrefillUnsupported)),
-    ("claude-opus-4-8", (AnthropicThinkingAdaptive, False, True, True, True, Just AnthropicPrefillUnsupported)),
+    ("claude-opus-4-8", (AnthropicThinkingAdaptive, False, True, False, True, Just AnthropicPrefillUnsupported)),
     ("claude-opus-5", (AnthropicThinkingAdaptive, False, True, True, True, Just AnthropicPrefillUnsupported)),
     ("claude-opus-5-5", (AnthropicThinkingAdaptive, False, False, True, False, Just AnthropicPrefillUnsupported)),
     ("claude-sonnet-4-5", (AnthropicThinkingBudget, True, True, False, True, Just AnthropicPrefillRequiresThinkingOff)),

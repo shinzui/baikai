@@ -397,7 +397,11 @@ anthropicInclude =
       ("claude-opus-5-5", opus55Facts),
       -- 2026-08-27: adaptive-only, sampling parameters rejected with a
       -- 400 — same source.
-      ("claude-opus-4-8", fastAdaptive),
+      -- 2026-12-12: fast mode removed on 2026-11-30; speed "fast" now
+      -- returns an error. The fast-mode guide no longer lists this model.
+      -- https://platform.claude.com/docs/en/release-notes/overview
+      -- https://platform.claude.com/docs/en/build-with-claude/fast-mode
+      ("claude-opus-4-8", adaptiveNoSampling),
       -- 2026-08-27: adaptive-only, sampling parameters rejected — same source.
       ("claude-opus-4-7", adaptiveNoSampling),
       -- 2026-08-27: accepts both thinking shapes, but the budget shape is
@@ -454,7 +458,8 @@ anthropicInclude =
     -- thinking {"type": "disabled"} with a 400; every other curated model
     -- accepts it (Haiku 5.5 and Opus 5 only at effort high or below).
     -- https://platform.claude.com/docs/en/build-with-claude/thinking-troubleshooting
-    -- 2026-09-07: Opus 5 and 4.8 only; cache multipliers stack on fast rates.
+    -- 2026-09-07: Opus 5 (Opus 4.8 until 2026-11-30); cache multipliers
+    -- stack on fast rates.
     -- https://platform.claude.com/docs/en/build-with-claude/fast-mode
     fastAdaptive = adaptiveNoSampling & #fastModeCost ?~ CatalogCost 10 50 1 12.5
     adaptiveNoSampling = AnthropicGenerationFacts AnthropicThinkingAdaptive False True True AnthropicPrefillUnsupported Nothing
@@ -766,9 +771,11 @@ pricingPolicies =
       -- output above 272K. The 12h write rate also doubles in that tier.
       -- https://developers.openai.com/api/docs/models/gpt-6.1-terra
       (("openai", "gpt-6.1-terra"), Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 2 7.5 0.1 2.5) (Just 5)] (Just 2.5)),
-      -- 2026-11-20: GPT-5.6 uses Sol's prices. These are the active
-      -- promotional Sol rates through November 30, 2026. The whole-request
+      -- 2026-11-20: GPT-5.6 uses Sol's prices. The whole-request
       -- threshold also applies to the Terra and Luna GPT-5.6 models.
+      -- 2026-12-12: the promotion ended on 2026-11-30. Standard Sol rates
+      -- are $5/$30/$0.50/$6.25 and above 272K $10/$45/$1/$12.50.
+      -- https://developers.openai.com/api/docs/pricing
       -- https://developers.openai.com/api/docs/models/gpt-5.6-sol
       -- https://developers.openai.com/api/docs/models/gpt-5.6-terra
       -- https://developers.openai.com/api/docs/models/gpt-5.6-luna
@@ -789,7 +796,7 @@ pricingPolicies =
       (("anthropic", "claude-haiku-5-5"), Model.PricingPolicy [Model.InputPriceTier 100000 (Model.ModelCost 0.5 2.5 0.05 0.625) (Just 1)] (Just 0.2))
     ]
   where
-    gpt56SolPricing = Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 8 30 0.8 10) Nothing] Nothing
+    gpt56SolPricing = Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 10 45 1 12.5) Nothing] Nothing
 
 renderPricingPolicy :: Model.PricingPolicy -> Text
 renderPricingPolicy p = "{\"inputTiers\": [" <> Text.intercalate ", " (map tier (Model.inputTiers p)) <> "]" <> long policyLong <> "}"

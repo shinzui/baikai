@@ -317,7 +317,7 @@ fastCostTests =
               computeCostAtSpeed m SpeedStandard u @?= standard
               Cost.sources (Cost.basis fast) @?= Set.singleton Cost.ResolvedTokenRates
           )
-          [Models.anthropic_claude_opus_5, Models.anthropic_claude_opus_4_8],
+          [Models.anthropic_claude_opus_5, Models.anthropic_claude_opus_5_5],
       testCase "uncurated fast pricing retains the standard amount and marks the estimate" $ do
         let m = Models.anthropic_claude_sonnet_5
             fast = computeCostAtSpeed m SpeedFast u
