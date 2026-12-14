@@ -93,12 +93,12 @@ runAnthropicCase caseLabel caseModel thinkingLevel = do
           <> "; thinking signature replay accepted"
       pure True
 
--- | A call that asks for no thinking at all but sets @temperature@ on a
--- generation that rejects it.
+-- | A call that asks for no thinking at all but sets @temperature@.
 --
 -- The sampling drop is not observable in the response, so what this
 -- proves against a live host is the thing that matters: the request
--- baikai built was accepted. Sending @temperature@ here is a 400.
+-- baikai built was accepted. Under @anthropic-version: 2026-10-21@,
+-- which baikai sends, @temperature@ is a 400 on every model.
 runAnthropicSamplingCase :: String -> Model -> IO Bool
 runAnthropicSamplingCase caseLabel caseModel = do
   matched <- firstSetEnv ["ANTHROPIC_KEY", "ANTHROPIC_API_KEY"]

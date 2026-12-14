@@ -383,20 +383,16 @@ successBody =
 samplingEvidenceTest :: TestTree
 samplingEvidenceTest =
   testCase "a dropped sampling parameter appears in the evidence record" $ do
-    -- The generation rejects temperature with a 400, so baikai omits
-    -- it. What must not happen is that it vanishes: the caller set a
-    -- value, and the record says what became of it. The thinking mode
-    -- is "absent" here — nothing about thinking was asked — which is
-    -- exactly the case a reader would misread as "nothing happened".
-    let model =
-          testModel
-            & #compat
-              .~ CompatAnthropicMessages
-                (defaultAnthropicMessagesCompat & #supportsSamplingParameters .~ False)
+    -- API version 2026-10-21 rejects temperature with a 400 on every
+    -- model, so baikai omits it. What must not happen is that it
+    -- vanishes: the caller set a value, and the record says what
+    -- became of it. The thinking mode is "absent" here — nothing about
+    -- thinking was asked — which is exactly the case a reader would
+    -- misread as "nothing happened".
     ev <-
       oneEvidence
         =<< replayWith
-          model
+          testModel
           200
           successHeaders
           successBody
@@ -409,7 +405,7 @@ samplingEvidenceTest =
           Just (Array adjustments) -> case Vector.toList adjustments of
             [Object a] -> do
               KeyMap.lookup "kind" a
-                @?= Just (String "sampling_dropped_unsupported_model")
+                @?= Just (String "sampling_dropped_unsupported_api")
               KeyMap.lookup "fields" a
                 @?= Just (Array (Vector.fromList [String "temperature"]))
             other -> assertFailure ("expected exactly one adjustment, got: " <> show other)

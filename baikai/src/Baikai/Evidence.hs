@@ -306,10 +306,10 @@ data ThinkingAdjustment
     -- thinking at all.
     SamplingDroppedUnsupportedModel ![Text]
   | -- | Sampling parameters the caller set were removed because this
-    -- API has no field for them on any generation — the Anthropic
-    -- Messages API has no @seed@, @frequency_penalty@ or
-    -- @presence_penalty@. Carries the wire names removed, in wire
-    -- order.
+    -- API rejects them on every generation — the Anthropic Messages API
+    -- has no @seed@, @frequency_penalty@ or @presence_penalty@, and
+    -- API version @2026-10-21@ returns a 400 for @temperature@ and
+    -- @top_p@. Carries the wire names removed, in wire order.
     SamplingDroppedUnsupportedApi ![Text]
   | -- | Fast speed was requested but the model does not support it.
     FastModeDroppedUnsupportedModel

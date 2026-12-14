@@ -16,6 +16,11 @@ provenance:
       at: 2026-12-13T06:45:13Z
       mode: "implement"
       note: "Implement milestones 2-4; milestone 1 probe blocked by an invalid API key"
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-14T06:44:35Z
+      mode: "update"
+      note: "Record the switch to anthropic-version 2026-10-21 on every request, settling the version question"
 ---
 
 # Support asynchronous tool results and the wait tool on Claude Messages
@@ -60,7 +65,8 @@ later final result for the same call.
 ## Progress
 
 - [ ] Milestone 1 (prototype): a live probe establishes whether Messages accepts a running
-  result and the `wait_20261101` tool under baikai's `anthropic-version: 2023-06-01`, and
+  result and the `wait_20261101` tool under baikai's `anthropic-version` (`2026-10-21` since
+  2026-12-13; the version decision is recorded in the Decision Log), and
   records the streaming event types of a wait turn. The redacted outcome is saved under
   `docs/validation/plan-108/`, and the Decision Log records the API-version decision.
   Blocked on 2026-12-12: every probe request returned HTTP 401 `invalid x-api-key` with the
@@ -78,7 +84,7 @@ later final result for the same call.
   `maxWaitSeconds` outside 1 to 86400, before the driver or credentials. A streamed `wait`
   call assembles as an ordinary `ToolCall`. Evidence: `baikai-claude-test` 536 passed (new
   `AsyncToolsSpec`, 18 cases). The Claude Code CLI refusal is covered there too. The API
-  version stays `2023-06-01` until the Milestone 1 probe runs.
+  version was `2023-06-01` then; since 2026-12-13 it is `2026-10-21` (Decision Log).
 - [x] Milestone 4 (2026-12-12): `runAsyncToolLoop` holds and answers wait calls, delivers
   late results after `tool_use` and `end_turn` responses, kills unfinished workers on every
   exit, and reports the calls it abandoned. Evidence: 8 scripted-provider cases in
@@ -185,6 +191,17 @@ later final result for the same call.
   running result is in the current turn, so its final result has to go in a later one.
   Date: 2026-12-12
 
+- Decision: the Claude adapter sends `anthropic-version: 2026-10-21` on every Messages
+  request, not only on requests that declare a wait tool. `temperature` and `top_p` are
+  dropped on every Claude model and recorded as `sampling_dropped_unsupported_api`.
+  Rationale: the user asked on 2026-12-13 for the latest supported version and chose
+  drop-and-record over keeping `2023-06-01` for sampling calls. claude-hs already defaults to
+  and validates `2026-10-21`. This settles this plan's unresolved version question: the
+  Milestone 1 probe now runs under `2026-10-21` (the version the adapter sends), and the
+  wait-only header switch in the Milestone 1 plan is no longer needed. The constant is
+  `anthropicApiVersion` in `baikai-claude/src/Baikai/Provider/Claude/Internal/Stream.hs`.
+  Date: 2026-12-13
+
 ## Outcomes & Retrospective
 
 (To be filled during and after implementation.)
@@ -258,7 +275,8 @@ These curated models are not listed: `claude-opus-4-7`, `claude-opus-4-6`, `clau
 async-tools overview page when you curate the fact; this plan's copy was extracted from the
 rendered page.
 
-**Unresolved question.** The docs' cURL example sends `anthropic-version: 2026-10-21`, while
+**Resolved 2026-12-13 (see Decision Log): baikai now sends `2026-10-21` on every request.**
+The original question follows. The docs' cURL example sends `anthropic-version: 2026-10-21`, while
 baikai sends `2023-06-01` (`baikai-claude/src/Baikai/Provider/Claude/Internal/Stream.hs`,
 the `version = Just "2023-06-01"` line, and the header code in `Transport.hs` and `Sse.hs`).
 Nothing says whether older versions accept `status`. Version `2026-10-21` also removes
@@ -354,8 +372,11 @@ deterministically. The probe sends three requests:
 2. It returns a running result.
 3. It answers the wait call, if any, together with the late result.
 
-It then repeats the second request with `stream: true` and counts SSE event names. The probe
-passes, and baikai keeps `2023-06-01`, when request 2 returns HTTP 200 under `2023-06-01`.
+It then repeats the second request with `stream: true` and counts SSE event names. Since
+2026-12-13 baikai sends `2026-10-21` on every request (Decision Log), so the probe runs under
+that version by default and passes when request 2 returns HTTP 200; the fallback below is
+kept only as history. Originally: the probe passed, and baikai kept `2023-06-01`, when
+request 2 returned HTTP 200 under `2023-06-01`.
 If request 2 returns a 400 that names the version or the `status` field, rerun with
 `ANTHROPIC_VERSION_UNDER_TEST=2026-10-21`. If that passes, record the decision that the Claude
 adapter sends `2026-10-21` on requests whose context declares a wait tool, and only on those.
@@ -559,7 +580,7 @@ Haiku 5.5 requests.
 
 ```bash
 P=$(mktemp -d "${TMPDIR:-/tmp}/baikai-async-probe.XXXXXX")
-V=${ANTHROPIC_VERSION_UNDER_TEST:-2023-06-01}
+V=${ANTHROPIC_VERSION_UNDER_TEST:-2026-10-21}
 hdrs=(-H "x-api-key: $ANTHROPIC_API_KEY" -H "anthropic-version: $V" -H "content-type: application/json")
 [ -n "${ANTHROPIC_WORKSPACE_ID:-}" ] && hdrs+=(-H "anthropic-workspace-id: $ANTHROPIC_WORKSPACE_ID")
 tools='[{"name":"run_tests","description":"Start the test suite. It takes minutes; a running result arrives first.","input_schema":{"type":"object","properties":{}}},{"type":"wait_20261101","name":"wait","max_wait_seconds":600}]'

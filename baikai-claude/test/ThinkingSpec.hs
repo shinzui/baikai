@@ -552,10 +552,11 @@ anthropicModelsCoverCatalogTest =
 
 -- | Sampling parameters against the catalog's own record.
 --
--- The adaptive-era generations reject @temperature@, @top_p@ and
--- @top_k@ with a 400, so baikai omits them and records the omission
--- rather than sending a request it knows will fail. The generations
--- that accept them get them verbatim, and nothing is recorded.
+-- API version 2026-10-21, which baikai sends, rejects @temperature@,
+-- @top_p@ and @top_k@ with a 400 on every model, so baikai omits them
+-- and records the omission rather than sending a request it knows will
+-- fail. That includes the generations whose record still says they
+-- accept sampling: the fact describes the model under 2023-06-01.
 samplingTests :: TestTree
 samplingTests =
   testGroup
@@ -564,18 +565,15 @@ samplingTests =
           let opts = emptyOptions & #temperature .~ Just 0.2 & #topP .~ Just 0.9
           req <- requestFor model opts
           t <- translationFor model opts
-          if supported
-            then do
-              Messages.temperature (Messages.messageRequestControls req) @?= Just 0.2
-              Messages.topP (Messages.messageRequestControls req) @?= Just 0.9
-              filter isSamplingAdjustment (t ^. #adjustments) @?= []
-            else do
-              Messages.temperature (Messages.messageRequestControls req) @?= Nothing
-              Messages.topP (Messages.messageRequestControls req) @?= Nothing
-              filter isSamplingAdjustment (t ^. #adjustments)
-                @?= [SamplingDroppedUnsupportedModel ["temperature", "top_p"]]
+          Messages.temperature (Messages.messageRequestControls req) @?= Nothing
+          Messages.topP (Messages.messageRequestControls req) @?= Nothing
+          filter isSamplingAdjustment (t ^. #adjustments)
+            @?= [SamplingDroppedUnsupportedApi ["temperature", "top_p"]]
       | (name, model, _, supported, _, _, _) <- anthropicModels,
-        let verb = if supported then "forwards temperature and top_p" else "drops temperature and top_p and records it"
+        let verb =
+              if supported
+                then "drops temperature and top_p it accepted under 2023-06-01 and records it"
+                else "drops temperature and top_p and records it"
       ]
         <> [ testCase "sampling is dropped and recorded even when no thinking level is set" $ do
                -- The adjustment list is not only about thinking. A call
@@ -587,15 +585,15 @@ samplingTests =
                Messages.temperature (Messages.messageRequestControls req) @?= Nothing
                t ^. #mode @?= ThinkingModeAbsent
                t ^. #requested @?= Nothing
-               t ^. #adjustments @?= [SamplingDroppedUnsupportedModel ["temperature"]],
+               t ^. #adjustments @?= [SamplingDroppedUnsupportedApi ["temperature"]],
              testCase "only the parameters the caller actually set are named" $ do
                let opts = emptyOptions & #topP .~ Just 0.9
                t <- translationFor anthropic_claude_sonnet_5 opts
-               t ^. #adjustments @?= [SamplingDroppedUnsupportedModel ["top_p"]],
+               t ^. #adjustments @?= [SamplingDroppedUnsupportedApi ["top_p"]],
              testCase "seed and penalties are recorded as API-level drops" $ do
                -- These three have no Anthropic Messages field on any
-               -- generation, so they are dropped even on a model that
-               -- accepts temperature.
+               -- API version, so they are recorded with the same kind
+               -- as the sampling fields 2026-10-21 removed.
                let opts =
                      emptyOptions
                        & #seed .~ Just 7

@@ -149,16 +149,17 @@ optionsMappingTest =
     case mapRequest model emptyContext opts of
       Left e -> assertFailure ("mapRequest failed: " <> Text.unpack e)
       Right (req, translation) -> do
-        Messages.topP (Messages.messageRequestControls req) @?= Just 0.9
+        Messages.topP (Messages.messageRequestControls req) @?= Nothing
         req ^. #stopSequences @?= ["END", "STOP"]
-        -- seed, frequencyPenalty and presencePenalty have no Anthropic
-        -- Messages field on any generation. They are dropped, but the
-        -- drop is recorded rather than silent — the whole point of the
+        -- API version 2026-10-21 rejects top_p on every model, and seed,
+        -- frequencyPenalty and presencePenalty have no Anthropic
+        -- Messages field at all. They are dropped, but the drop is
+        -- recorded rather than silent — the whole point of the
         -- adjustment list.
         translation
           ^. #adjustments
           @?= [ SamplingDroppedUnsupportedApi
-                  ["seed", "frequency_penalty", "presence_penalty"]
+                  ["top_p", "seed", "frequency_penalty", "presence_penalty"]
               ]
 
 commandRenderingTest :: TestTree

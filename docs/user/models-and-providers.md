@@ -268,7 +268,7 @@ neither. See [Anthropic's pricing page](https://platform.claude.com/docs/en/abou
 
 Adaptive thinking is on by default at `medium` effort, and baikai sends every
 level explicitly. Sampling options are dropped and recorded as
-`sampling_dropped_unsupported_model`, and `SpeedFast` is dropped because Haiku
+`sampling_dropped_unsupported_api`, and `SpeedFast` is dropped because Haiku
 5.5 has no fast mode. Unlike Sonnet 5.5, Opus 5.5 and Fable 5.1, Haiku 5.5
 accepts forced tool choice: `ToolChoiceRequired` is sent as `{"type": "any"}`
 and `ToolChoiceSpecific` as a named tool. The response then starts with the
@@ -422,7 +422,8 @@ tool or async history locally on a model whose record says false. See
 Claude Mythos 5.2 (limited availability, 2026-11-09) and the
 `gpt-6.3-astra-healthcare` configuration for eligible customers are not in the
 catalog. Anthropic API version `2026-10-21` rejects every sampling parameter.
-This does not affect baikai, which sends `anthropic-version: 2023-06-01`.
+Since 2026-12-13 baikai sends that version, so it drops `temperature` and
+`top_p` on every Claude model; see [Sampling parameters](#sampling-parameters).
 
 ### GPT-6.3 Astra
 
@@ -831,20 +832,29 @@ recorded in the call's evidence rather than being silent:
 
 | `Options` field | OpenAI Chat Completions | Anthropic Messages |
 |---|---|---|
-| `temperature` | sent | sent, unless the generation rejects it |
-| `topP` | sent | sent, unless the generation rejects it |
-| `seed` | sent | **no such field**, recorded as `sampling_dropped_unsupported_api` |
+| `temperature` | sent | **rejected by the API version**, recorded as `sampling_dropped_unsupported_api` |
+| `topP` | sent | **rejected by the API version**, same |
+| `seed` | sent | **no such field**, same |
 | `frequencyPenalty` | sent | **no such field**, same |
 | `presencePenalty` | sent | **no such field**, same |
 
-Anthropic's adaptive-era generations — `claude-sonnet-5`, `claude-sonnet-5-5`,
-`claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`,
-`claude-fable-5`, `claude-fable-5-1`, `claude-haiku-5-5` — return a 400 for
-`temperature`, `top_p` and `top_k`. baikai reads
-`AnthropicMessagesCompat.supportsSamplingParameters` off the model's
-catalog record, omits the parameters rather than sending a request it
-knows will fail, and records
-`sampling_dropped_unsupported_model` with the field names.
+The Claude adapter sends `anthropic-version: 2026-10-21`, the latest API
+version. That version returns a 400 for `temperature`, `top_p` and `top_k`
+on every model, even at their default values, so baikai omits them and
+records one `sampling_dropped_unsupported_api` adjustment naming every
+field it dropped, in wire order. This includes the generations that
+accepted sampling under `2023-06-01` (Opus 4.5 and 4.6, Sonnet 4.5 and 4.6,
+Haiku 4.5): their catalog records still say `supportsSamplingParameters:
+true`, which describes the model under that older version, but the adapter
+no longer reads it. Before 2026-12-13 those generations received the values,
+and the adaptive-era drop was recorded as `sampling_dropped_unsupported_model`.
+A caller can send another version through `Model.headers` or
+`Options.headers`; the sampling fields stay omitted either way.
+
+The same API version also rejects a `document` block in an assistant
+message and a user `text` block with citations, and requires at least one
+message. baikai builds neither block, and the Claude client refuses all
+three as an `InvalidRequest` before anything is sent.
 
 `Options.speed` is an Anthropic Messages preference. `Nothing` omits the field;
 `Just SpeedStandard` explicitly sends standard speed. `Just SpeedFast` sends fast

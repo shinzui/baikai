@@ -20,9 +20,11 @@ import Baikai
     Options,
     TerminalPayload (..),
     TextContent (..),
+    addMessage,
     emptyContext,
     emptyModel,
     emptyOptions,
+    user,
   )
 import Baikai.Api (Api (..))
 import Baikai.Error (BaikaiError (..), ErrorCategory (..), isRetryable)
@@ -248,7 +250,10 @@ drainLive :: Int -> Maybe Int -> IO [AssistantMessageEvent]
 drainLive port bound = do
   let model = stallModel port
       opts = testOptions & #timeoutMs .~ bound
-  result <- Timeout.timeout 10_000_000 (Stream.toList (claudeMessagesStream model emptyContext opts))
+      -- API version 2026-10-21 refuses an empty conversation before
+      -- dispatch, so the call needs one turn to reach the socket.
+      context = addMessage (user "Hello") emptyContext
+  result <- Timeout.timeout 10_000_000 (Stream.toList (claudeMessagesStream model context opts))
   case result of
     Just events -> pure events
     Nothing -> assertFailure "the ten-second guard fired: timeoutMs never did"

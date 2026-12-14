@@ -334,13 +334,14 @@ data AnthropicMessagesCompat = AnthropicMessagesCompat
     --   @Baikai.Provider.Claude.Internal.Request.computeThinking@.
     thinkingStyle :: !AnthropicThinkingStyle,
     -- | Whether the model generation accepts the sampling parameters
-    --   @temperature@, @top_p@ and @top_k@. Adaptive-era generations
-    --   from Opus 4.7 and Sonnet 5 onward reject them with a 400, so
-    --   the Anthropic adapter drops them and records
-    --   'Baikai.Evidence.SamplingDroppedUnsupportedModel'. Which
-    --   generations accept them is a fact of the generated catalog
-    --   record, not of this type. Consumed by
-    --   @Baikai.Provider.Claude.Internal.Request.planRequest@.
+    --   @temperature@, @top_p@ and @top_k@ under API version
+    --   @2023-06-01@. Adaptive-era generations from Opus 4.7 and
+    --   Sonnet 5 onward reject them there. Which generations accept
+    --   them is a fact of the generated catalog record, not of this
+    --   type. The Claude adapter no longer reads it: it sends
+    --   @anthropic-version: 2026-10-21@, which rejects the three on
+    --   every model, so it always drops them and records
+    --   'Baikai.Evidence.SamplingDroppedUnsupportedApi'.
     supportsSamplingParameters :: !Bool,
     -- | Whether this model accepts fast inference. Defaults to False;
     -- curated availability and premium rates must agree.

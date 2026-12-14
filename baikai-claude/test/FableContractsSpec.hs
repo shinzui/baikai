@@ -36,7 +36,7 @@ tests =
     "Fable contracts"
     [ summaryTests,
       prefillTests,
-      legacySamplingVersion,
+      samplingVersion,
       candidateCompleteAndStream,
       structuredCompletion,
       testGroup "two consecutive tool rounds preserve signed and redacted thinking" (map signedReplayFixture fableModels),
@@ -73,7 +73,7 @@ tests =
         forM_ [anthropic_claude_haiku_5_5, anthropic_claude_fable_5_2] $ \selected -> do
           (req, translation) <- either (\e -> assertFailure (T.unpack e) >> fail "map") pure (R.mapRequest selected context (options & #temperature .~ Just 0.2))
           field "temperature" (Aeson.toJSON req) @?= Nothing
-          translation ^. #adjustments @?= [SamplingDroppedUnsupportedModel ["temperature"]],
+          translation ^. #adjustments @?= [SamplingDroppedUnsupportedApi ["temperature"]],
       testCase "forced choices fail before the driver for complete and stream, including renamed models" $
         forM_ (fableModels <> [model & #modelId .~ "renamed-generation"]) $ \m ->
           forM_ [ToolChoiceRequired, ToolChoiceSpecific "lookup"] $ \choice -> do
@@ -172,7 +172,7 @@ signedReplayFixture selected = testCase (T.unpack selected.modelId) $ do
   let respond request reply = do
         Wai.pathInfo request @?= ["v1", "messages"]
         lookup "x-api-key" (Wai.requestHeaders request) @?= Just "fable-contract-key"
-        lookup "anthropic-version" (Wai.requestHeaders request) @?= Just "2023-06-01"
+        lookup "anthropic-version" (Wai.requestHeaders request) @?= Just "2026-10-21"
         body <- Wai.strictRequestBody request >>= either fail pure . Aeson.eitherDecode
         num <- atomicModifyIORef' requests (\previous -> (previous <> [body], length previous))
         let frames = case num of
@@ -275,8 +275,8 @@ prefillTests =
     toolTail = addMessage (AssistantMessage toolResponse.message) context
     mapped selected ctx opts = either (\err -> assertFailure (T.unpack err) >> fail "mapRequest") (pure . Aeson.toJSON . fst) (R.mapRequest selected ctx opts)
 
-legacySamplingVersion :: TestTree
-legacySamplingVersion = testCase "the explicit current API version rejects sampling before dispatch" $ do
+samplingVersion :: TestTree
+samplingVersion = testCase "requests carry API version 2026-10-21 and never send sampling fields" $ do
   captured <- newIORef ([] :: [(Maybe ByteString, Value)])
   let app request respond = do
         body <- Wai.strictRequestBody request >>= either fail pure . Aeson.eitherDecode
@@ -284,19 +284,24 @@ legacySamplingVersion = testCase "the explicit current API version rejects sampl
         atomicModifyIORef' captured (\prior -> (prior <> [(version, body)], ()))
         respond (Wai.responseLBS status200 [("Content-Type", "text/event-stream")] (foldMap (\frame -> "data: " <> Aeson.encode frame <> "\n\n") finalTurn))
   testWithApplication (pure app) $ \port -> do
+    -- Sonnet 4.6 accepted temperature under 2023-06-01; under the
+    -- version baikai now sends, it is a 400 on every model.
     let selected = anthropic_claude_sonnet_4_6 & #baseUrl .~ ("http://127.0.0.1:" <> T.pack (show port))
         configured = options & #temperature .~ Just 0.2
-        current = configured & #headers .~ Map.singleton "anthropic-version" "2026-10-21"
+        pinned = configured & #headers .~ Map.singleton "anthropic-version" "2023-06-01"
         regularContext = systemUser "Policy" "Hello"
     registry <- newProviderRegistryFrom [claudeMessagesProvider]
-    legacy <- completeRequestWith registry selected regularContext configured
+    current <- completeRequestWith registry selected regularContext configured
+    responseError current @?= Nothing
+    -- A caller-pinned version reaches the wire, and the sampling field
+    -- stays omitted: the adapter does not branch on the header.
+    legacy <- completeRequestWith registry selected regularContext pinned
     responseError legacy @?= Nothing
-    rejected <- completeRequestWith registry selected regularContext current
-    fmap (.category) (responseError rejected) @?= Just InvalidRequest
-    assertBool "migration error names sampling" (maybe False (T.isInfixOf "sampling" . (.message)) (responseError rejected))
     readIORef captured >>= \case
-      [(Just "2023-06-01", body)] -> field "temperature" body @?= Just (Number 0.2)
-      _ -> assertFailure "only the legacy call should dispatch"
+      [(Just "2026-10-21", currentBody), (Just "2023-06-01", legacyBody)] -> do
+        field "temperature" currentBody @?= Nothing
+        field "temperature" legacyBody @?= Nothing
+      received -> assertFailure ("expected one call per version, got " <> show (map fst received))
 
 candidateCompleteAndStream :: TestTree
 candidateCompleteAndStream = testCase "candidate HTTP complete and stream agree on the same transcript" $ do

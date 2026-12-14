@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-13
+* **Update**: CAP-13 and CAP-11: the Claude Messages adapter sends `anthropic-version: 2026-10-21`, so `temperature` and `top_p` are dropped on every Claude model and recorded as `sampling_dropped_unsupported_api`. Unreleased; since values are unchanged.
+
 ## 2026-12-12
 * **Update**: CAP-4: document asynchronous tool results on Claude Messages (running results, the wait tool, `runAsyncToolLoop`) and the local refusals elsewhere, with offline evidence; live acceptance is pending (plan 108). The since value is unchanged.
 

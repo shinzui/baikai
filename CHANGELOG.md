@@ -17,6 +17,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `AnthropicMessagesCompat` gains `supportsAsyncTools`, and `Context` gains
   `waitTool`. Both default to off (`False`, `Nothing`), and saved records
   without the keys decode that way.
+- The Claude Messages adapter sends `anthropic-version: 2026-10-21`, the latest
+  API version, instead of `2023-06-01`. That version rejects `temperature`,
+  `top_p` and `top_k` on every model, so `Options.temperature` and
+  `Options.topP` are now dropped on every Claude model, including Opus 4.5 and
+  4.6, Sonnet 4.5 and 4.6 and Haiku 4.5, which used to receive them. The drop
+  is recorded as `sampling_dropped_unsupported_api` (adaptive-era models used
+  to record `sampling_dropped_unsupported_model`). The version also refuses an
+  empty conversation, which the Claude client now reports as `InvalidRequest`
+  before dispatch. A caller can pin another version through `Model.headers` or
+  `Options.headers`; sampling fields stay omitted.
 
 ### Fixed
 

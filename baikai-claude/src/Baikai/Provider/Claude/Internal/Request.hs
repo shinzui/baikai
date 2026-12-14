@@ -155,8 +155,10 @@ rejectsAssistantPrefill (Just AnthropicPrefillRequiresThinkingOff) thinking =
     Just Messages.ThinkingDisabled -> False
     Just _ -> True
 
--- | The sampling parameters that will reach the wire, after the compat
--- record's gate. 'Nothing' means the field is omitted — the SDK encodes
+-- | The sampling parameters that will reach the wire. Both are always
+-- 'Nothing' now that baikai sends API version @2026-10-21@, which
+-- rejects them on every model; 'planRequest' records the drop. 'Nothing'
+-- means the field is omitted — the SDK encodes
 -- 'Messages.MessageRequest' with @omitNothingFields = True@, so a
 -- 'Nothing' is genuinely absent from the request body rather than a
 -- JSON @null@ the provider would reject.
@@ -216,13 +218,16 @@ resolveBaseTokens m opts = case opts ^. #maxTokens of
 -- silently loses thinking, which is why both colliding numbers are
 -- recorded in the adjustment.
 --
--- The sampling gate: 'Baikai.Compat.supportsSamplingParameters' says
--- whether the model generation accepts @temperature@ and @top_p@ at
--- all. Adaptive-era generations reject them with a 400, so they are
--- dropped and the drop is recorded. Three more sampling controls —
--- @seed@, @frequencyPenalty@ and @presencePenalty@ — have no field in
--- the Anthropic Messages API on any generation, so they are recorded
--- separately: one is a fact about the model, the other about the API.
+-- Sampling: baikai sends @anthropic-version: 2026-10-21@
+-- ('Baikai.Provider.Claude.Internal.Stream.anthropicApiVersion'), and
+-- that API version returns a 400 for @temperature@, @top_p@ and
+-- @top_k@ on every model, even at their defaults. @seed@,
+-- @frequencyPenalty@ and @presencePenalty@ have never had a field in
+-- the Messages API. So every sampling control the caller set is
+-- omitted, and the drop is recorded once, as a fact about the API, in
+-- wire order. 'Baikai.Compat.supportsSamplingParameters' still
+-- describes the model under the older API version but no longer
+-- decides anything here.
 planRequest :: Model -> Options -> (ThinkingPlan, SamplingPlan, ThinkingTranslation)
 planRequest m opts =
   (plan, sampling, translation & #adjustments %~ (<> (samplingAdjustments <> snd (planSpeed compat (opts ^. #speed)))))
@@ -241,19 +246,15 @@ planRequest m opts =
             )
       _ -> (plan0, translation0)
 
-    gated = not (compat ^. #supportsSamplingParameters)
-    sampling
-      | gated = SamplingPlan {temperature = Nothing, topP = Nothing}
-      | otherwise =
-          SamplingPlan {temperature = opts ^. #temperature, topP = opts ^. #topP}
+    sampling = SamplingPlan {temperature = Nothing, topP = Nothing}
 
     -- In wire order, and only the ones the caller actually set.
-    modelDropped =
-      [name | (name, isSet) <- [("temperature", set_ (opts ^. #temperature)), ("top_p", set_ (opts ^. #topP))], isSet]
     apiDropped =
       [ name
       | (name, isSet) <-
-          [ ("seed", set_ (opts ^. #seed)),
+          [ ("temperature", set_ (opts ^. #temperature)),
+            ("top_p", set_ (opts ^. #topP)),
+            ("seed", set_ (opts ^. #seed)),
             ("frequency_penalty", set_ (opts ^. #frequencyPenalty)),
             ("presence_penalty", set_ (opts ^. #presencePenalty))
           ],
@@ -263,8 +264,7 @@ planRequest m opts =
     set_ = maybe False (const True)
 
     samplingAdjustments =
-      [SamplingDroppedUnsupportedModel modelDropped | gated, not (null modelDropped)]
-        <> [SamplingDroppedUnsupportedApi apiDropped | not (null apiDropped)]
+      [SamplingDroppedUnsupportedApi apiDropped | not (null apiDropped)]
 
 -- | The thinking half of 'planRequest', for callers that need only it.
 planThinking :: Model -> Options -> (ThinkingPlan, ThinkingTranslation)

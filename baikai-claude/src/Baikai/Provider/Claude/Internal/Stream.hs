@@ -26,6 +26,7 @@ module Baikai.Provider.Claude.Internal.Stream
     Assembler (..),
     emptyAssembler,
     translate,
+    anthropicApiVersion,
   )
 where
 
@@ -201,6 +202,18 @@ data ClaudeCall = ClaudeCall
   }
   deriving stock (Generic)
 
+-- | The @anthropic-version@ header every Messages request carries: the
+-- latest API version Anthropic publishes. It returns a 400 for
+-- @temperature@, @top_p@ and @top_k@ on every model, for a @document@
+-- block in an assistant message, and for a user @text@ block with
+-- citations; 'Baikai.Provider.Claude.Internal.Request.planRequest'
+-- omits the sampling fields, baikai never builds the other two, and
+-- claude-hs checks all three before dispatch. A caller can still send
+-- another version through 'Baikai.Model.headers' or
+-- 'Baikai.Options.headers'; the sampling fields stay omitted either way.
+anthropicApiVersion :: Text
+anthropicApiVersion = "2026-10-21"
+
 -- | The host this call goes to: the model's base URL, or Anthropic's
 -- when it carries none.
 resolvedBaseUrl :: Model -> Text
@@ -218,7 +231,7 @@ prepareCall m ctx opts
         Right (req, translation) -> do
           let url = resolvedBaseUrl m
               compat = anthropicMessagesCompatFor m
-              version = Just "2023-06-01"
+              version = Just anthropicApiVersion
           -- Checked before the key is resolved, so a base URL baikai will
           -- not send to never causes a credential to be read out of the
           -- environment. The message names the problem and what to write

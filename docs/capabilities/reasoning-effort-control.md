@@ -112,8 +112,9 @@ completeRequest openai_gpt_6_3_astra ctx opts
   its generated catalog record, not a guess from the model id. A **hand-rolled**
   Anthropic model naming an adaptive-era id gets the budget shape unless it
   carries its own `CompatAnthropicMessages`.
-- The adaptive-era Anthropic generations reject `temperature`, `top_p` and
-  `top_k`, so baikai omits them and records `sampling_dropped_unsupported_model`.
+- Anthropic API version `2026-10-21`, which baikai sends, rejects `temperature`,
+  `top_p` and `top_k` on every model, so baikai omits them and records
+  `sampling_dropped_unsupported_api`.
   A caller who set `temperature` and asked for thinking on such a model gets
   neither on the wire and two adjustments in the record.
 - `ThinkingXHigh` and `ThinkingMax` arrived in `baikai` 0.4.0.0. A consumer

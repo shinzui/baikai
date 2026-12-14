@@ -121,8 +121,8 @@ emits it:
 | `thinking_dropped_unsupported_model` | the chosen model does not advertise reasoning support |
 | `thinking_dropped_unsupported_host` | the host exposes no reasoning controls |
 | `thinking_dropped_budget_exceeded` | the computed thinking budget does not fit the resolved output-token ceiling — **the least discoverable of them**, because it fires when you lower `maxTokens` on a reasoning model |
-| `sampling_dropped_unsupported_model` | `temperature` and `top_p` were removed because the model generation rejects them (Anthropic's adaptive-era generations return a 400 for them) |
-| `sampling_dropped_unsupported_api` | `seed`, `frequency_penalty` or `presence_penalty` were removed because the API has no such field on any generation (Anthropic Messages) |
+| `sampling_dropped_unsupported_model` | `temperature` and `top_p` were removed because the model generation rejects them (OpenAI Responses reasoning models; Anthropic adaptive-era generations before 2026-12-13) |
+| `sampling_dropped_unsupported_api` | sampling fields were removed because the API rejects them on every generation: on Anthropic Messages, `temperature` and `top_p` (API version `2026-10-21`) and `seed`, `frequency_penalty` and `presence_penalty` (no such field) |
 
 The last two carry a `fields` array naming what was removed, in wire
 order, and **no** `requested` level — they are not about thinking, and
