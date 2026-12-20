@@ -21,12 +21,20 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   API version, instead of `2023-06-01`. That version rejects `temperature`,
   `top_p` and `top_k` on every model, so `Options.temperature` and
   `Options.topP` are now dropped on every Claude model, including Opus 4.5 and
-  4.6, Sonnet 4.5 and 4.6 and Haiku 4.5, which used to receive them. The drop
+  4.6, Sonnet 4.6 and Haiku 4.5, which used to receive them. The drop
   is recorded as `sampling_dropped_unsupported_api` (adaptive-era models used
   to record `sampling_dropped_unsupported_model`). The version also refuses an
   empty conversation, which the Claude client now reports as `InvalidRequest`
   before dispatch. A caller can pin another version through `Model.headers` or
   `Options.headers`; sampling fields stay omitted.
+
+### Removed
+
+- `Baikai.Models.Generated.anthropic_claude_sonnet_4_5` and its `allModels`
+  entry. Anthropic retired `claude-sonnet-4-5` on 2026-11-30, and requests to
+  it return HTTP 404. Use `anthropic_claude_sonnet_5_5`. The name is removed
+  without a deprecation release, an exception to the usual policy for models
+  their provider has already retired.
 
 ### Fixed
 

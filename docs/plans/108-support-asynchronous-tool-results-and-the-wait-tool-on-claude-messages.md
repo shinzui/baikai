@@ -237,8 +237,9 @@ Durable context moved to ADRs:
 
 Left outside this plan: Anthropic retired `claude-sonnet-4-5` on 2026-11-30, and live calls
 now return HTTP 404. It is still in `baikai/data/models/anthropic.json`, and the ordinary
-smoke run's `claude-sonnet-4-5-thinking-budget` case still names it. The next catalog refresh
-(the update-models skill) should remove it.
+smoke run's `claude-sonnet-4-5-thinking-budget` case still names it. Done on 2026-12-19: the
+binding is removed and the smoke case runs on Haiku 4.5 (plan 89's Decision Log, ADR 0016's
+exception).
 
 
 ## Context and Orientation

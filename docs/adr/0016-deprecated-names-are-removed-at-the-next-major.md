@@ -80,3 +80,22 @@ reason to prefer keeping a name (with an honest Haddock explaining what
 to prefer) over deprecating it when there is no real intent to remove it.
 That is the right pressure: an unenforced deprecation is a lie about the
 future, and a name kept on purpose is not.
+
+## Exception: catalog bindings for retired models (2026-12-19)
+
+A generated catalog binding such as `Baikai.Models.Generated.anthropic_claude_sonnet_4_5`
+names a provider model. Once the provider has retired that model, every request through the
+binding fails at runtime (Sonnet 4.5 returns HTTP 404 since 2026-11-30). A deprecation
+release would keep a name whose only remaining behaviour is that failure, so the overlap
+protects no working code.
+
+Such a binding may therefore be removed in the next breaking release without a deprecation
+release first, provided:
+- the provider has already retired the model;
+- a live request confirms the failure;
+- the changelog lists the removal under `### Removed` and names the replacement.
+
+A binding whose model is only deprecated, or scheduled for retirement, still follows the rule
+above. Sonnet 4.5 was the first binding removed this way.
+[Plan 89](../plans/89-carry-the-claude-sonnet-4-5-binding-through-its-retirement-without-silent-catalog-removal.md)
+still owns the deprecation pragmas and retained entries for the other retired bindings.

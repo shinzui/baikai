@@ -526,45 +526,6 @@ anthropic_claude_opus_5_5 =
             }
     }
 
-anthropic_claude_sonnet_4_5 :: Model
-anthropic_claude_sonnet_4_5 =
-  emptyModel
-    { modelId = "claude-sonnet-4-5",
-      name = "Claude Sonnet 4.5",
-      api = AnthropicMessages,
-      provider = "anthropic",
-      baseUrl = "https://api.anthropic.com",
-      reasoning = True,
-      input = [InputText, InputImage],
-      outputKind = GenerativeOutput,
-      cost =
-        ModelCost
-          { inputCost = 3 % 1,
-            outputCost = 15 % 1,
-            cacheReadCost = 3 % 10,
-            cacheWriteCost = 15 % 4
-          },
-      fastModeCost = Nothing,
-      pricingPolicy = Just (PricingPolicy [] (Just (6 % 1))),
-      contextWindow = 200000,
-      maxOutputTokens = 64000,
-      headers = Map.empty,
-      compat =
-        CompatAnthropicMessages
-          defaultAnthropicMessagesCompat
-            { supportsLongCacheRetention = True,
-              supportsCacheControlOnTools = True,
-              sendSessionAffinityHeaders = False,
-              thinkingStyle = AnthropicThinkingBudget,
-              supportsSamplingParameters = True,
-              supportsFastMode = False,
-              supportsForcedToolChoice = True,
-              supportsThinkingDisabled = True,
-              supportsAsyncTools = False,
-              assistantPrefillPolicy = Just AnthropicPrefillRequiresThinkingOff
-            }
-    }
-
 anthropic_claude_sonnet_4_6 :: Model
 anthropic_claude_sonnet_4_6 =
   emptyModel
@@ -1840,7 +1801,6 @@ allModels =
     anthropic_claude_opus_4_8,
     anthropic_claude_opus_5,
     anthropic_claude_opus_5_5,
-    anthropic_claude_sonnet_4_5,
     anthropic_claude_sonnet_4_6,
     anthropic_claude_sonnet_5,
     anthropic_claude_sonnet_5_5,

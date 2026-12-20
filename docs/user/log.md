@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-19
+* **Update**: [Models & Providers](models-and-providers.md): `anthropic_claude_sonnet_4_5` is removed from the catalog, since Anthropic retired the model on 2026-11-30; the sampling passage names the generations that accepted sampling under `2023-06-01`.
+
 ## 2026-12-01
 
 * **Release**: [MCP Client](mcp-client.md) now names `baikai-mcp` 0.1.0.1, which builds with crypton 1.0 and 1.1.

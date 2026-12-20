@@ -429,8 +429,6 @@ anthropicInclude =
       -- happened; docs/plans/60-... M4 is where it meets a real key.
       ("claude-sonnet-4-6", adaptiveWithSampling),
       -- 2026-08-27: budget shape, sampling parameters accepted — same source.
-      ("claude-sonnet-4-5", budgetWithSampling),
-      -- 2026-08-27: budget shape, sampling parameters accepted — same source.
       ("claude-haiku-4-5", budgetWithSampling),
       -- 2026-10-10: adaptive thinking on by default, and manual budget
       -- thinking returns 400; nondefault sampling returns 400. Forced tool
@@ -801,7 +799,6 @@ pricingPolicies =
       (("anthropic", "claude-opus-4-5"), Model.PricingPolicy [] (Just 10)),
       (("anthropic", "claude-opus-4-6"), Model.PricingPolicy [] (Just 10)),
       (("anthropic", "claude-opus-4-7"), Model.PricingPolicy [] (Just 10)),
-      (("anthropic", "claude-sonnet-4-5"), Model.PricingPolicy [] (Just 6)),
       (("anthropic", "claude-sonnet-4-6"), Model.PricingPolicy [] (Just 6)),
       (("anthropic", "claude-sonnet-5"), Model.PricingPolicy [] (Just 4)),
       (("anthropic", "claude-haiku-5-5"), Model.PricingPolicy [Model.InputPriceTier 100000 (Model.ModelCost 0.5 2.5 0.05 0.625) (Just 1)] (Just 0.2))

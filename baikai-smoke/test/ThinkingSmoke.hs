@@ -26,9 +26,11 @@ runThinkingCases :: IO Bool
 runThinkingCases = do
   results <-
     sequence
-      [ runAnthropicCase
-          "claude-sonnet-4-5-thinking-budget"
-          Models.anthropic_claude_sonnet_4_5
+      [ -- The live proof of the budget thinking shape. Claude Sonnet 4.5
+        -- carried it until Anthropic retired that model on 2026-11-30.
+        runAnthropicCase
+          "claude-haiku-4-5-thinking-budget"
+          Models.anthropic_claude_haiku_4_5
           ThinkingLow,
         runAnthropicCase
           "claude-opus-4-6-thinking-adaptive"

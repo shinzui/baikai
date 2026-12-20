@@ -201,12 +201,10 @@ committed JSON byte for byte, and neither provider's official model list had an
 ID newer than GPT-6.1 Sol or Sonnet 5.5. Anthropic
 [deprecated Claude Sonnet 4.5](https://platform.claude.com/docs/en/about-claude/model-deprecations)
 on 2026-09-30 and retires it on 2026-11-30, after which requests through
-`anthropic_claude_sonnet_4_5` fail. The binding is unchanged for now. Move callers
-to `anthropic_claude_sonnet_5_5`, which uses adaptive thinking, drops sampling
-options and rejects forced tool choice locally (see above).
-[Plan 89](../plans/89-carry-the-claude-sonnet-4-5-binding-through-its-retirement-without-silent-catalog-removal.md)
-proposes a compile-time deprecation warning and later removal. The current
-binding still compiles without a warning.
+`anthropic_claude_sonnet_4_5` fail. The binding has since been removed (see
+"Claude Sonnet 4.5 removed" below). Move callers to `anthropic_claude_sonnet_5_5`,
+which uses adaptive thinking, drops sampling options and rejects forced tool
+choice locally (see above).
 
 Claude Mythos 5 and Mythos 5.1 are not in the catalog: Anthropic offers them only
 to approved [Project Glasswing](https://anthropic.com/glasswing) customers, and
@@ -389,7 +387,8 @@ were checked on 2026-12-12. The refresh corrects two shipped bindings:
 Retirements reached several shipped bindings. They still compile, and requests
 through them fail:
 
-- `anthropic_claude_sonnet_4_5` has been retired since 2026-11-30.
+- `anthropic_claude_sonnet_4_5` has been retired since 2026-11-30. It has
+  since been removed from the catalog (see below).
 - `openai_gpt_5`, `openai_gpt_5_mini`, `openai_gpt_5_nano` and `openai_o3`
   have been shut down since 2026-12-11.
 - `openai_gpt_4_1_nano`, `openai_o1`, `openai_o3_mini` and `openai_o4_mini`
@@ -408,6 +407,20 @@ keeps them, so the bindings stay unchanged. Until
 [plan 89](../plans/89-carry-the-claude-sonnet-4-5-binding-through-its-retirement-without-silent-catalog-removal.md)
 adds retained entries and deprecation pragmas, a refresh must copy only the
 verified changes rather than replacing the files with fetched output.
+
+### Claude Sonnet 4.5 removed
+
+`anthropic_claude_sonnet_4_5` is no longer in the catalog. Anthropic retired
+`claude-sonnet-4-5` on 2026-11-30, and every request to it has returned HTTP 404
+since then (checked live on 2026-12-19). Code that names the binding no longer
+compiles, and `allModels` no longer contains it. Use `anthropic_claude_sonnet_5_5`. A caller who must keep the ID, for
+example to read old evidence, can build the model by hand from another binding.
+
+This removal does not wait out a deprecation release, which
+[ADR 0016](../adr/0016-deprecated-names-are-removed-at-the-next-major.md) normally
+requires: a binding for a model its provider has already retired can only fail at
+runtime, so a compile error is the earlier and clearer failure. The other
+bindings listed above as retired or shut down are unchanged for now.
 
 Anthropic made *async tools* generally available on 2026-12-09. A tool result
 can now carry `"status": "running"`, and Claude can call a built-in `wait` tool.
@@ -843,7 +856,7 @@ version. That version returns a 400 for `temperature`, `top_p` and `top_k`
 on every model, even at their default values, so baikai omits them and
 records one `sampling_dropped_unsupported_api` adjustment naming every
 field it dropped, in wire order. This includes the generations that
-accepted sampling under `2023-06-01` (Opus 4.5 and 4.6, Sonnet 4.5 and 4.6,
+accepted sampling under `2023-06-01` (Opus 4.5 and 4.6, Sonnet 4.6,
 Haiku 4.5): their catalog records still say `supportsSamplingParameters:
 true`, which describes the model under that older version, but the adapter
 no longer reads it. Before 2026-12-13 those generations received the values,

@@ -385,7 +385,6 @@ tests =
         facts anthropic_claude_opus_4_6 @?= (AnthropicThinkingAdaptive, True)
         facts anthropic_claude_opus_4_7 @?= (AnthropicThinkingAdaptive, False)
         facts anthropic_claude_opus_4_8 @?= (AnthropicThinkingAdaptive, False)
-        facts anthropic_claude_sonnet_4_5 @?= (AnthropicThinkingBudget, True)
         facts anthropic_claude_sonnet_4_6 @?= (AnthropicThinkingAdaptive, True)
         facts anthropic_claude_sonnet_5 @?= (AnthropicThinkingAdaptive, False),
       testCase "a hand-rolled Anthropic model with CompatNone gets budget style and sampling supported" $ do

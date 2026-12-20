@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-19
+* **Update**: CAP-13 and CAP-11 live evidence: under `anthropic-version: 2026-10-21`, Sonnet 4.6, Haiku 4.5 and Sonnet 5 accepted requests with sampling dropped, and Haiku 4.5 budget thinking passed with signed replay (`docs/validation/plan-108/smoke.md`). The generated catalog no longer contains `claude-sonnet-4-5`.
+
 ## 2026-12-13
 * **Update**: CAP-13 and CAP-11: the Claude Messages adapter sends `anthropic-version: 2026-10-21`, so `temperature` and `top_p` are dropped on every Claude model and recorded as `sampling_dropped_unsupported_api`. Unreleased; since values are unchanged.
 

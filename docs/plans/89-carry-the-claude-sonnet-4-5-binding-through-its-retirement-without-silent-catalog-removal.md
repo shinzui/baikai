@@ -21,6 +21,11 @@ provenance:
       at: 2026-12-12T22:16:14Z
       mode: "update"
       note: "Record the 2026-12-12 upstream removal of nine shipped IDs and newly dated shutdown notices"
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-20T05:11:13Z
+      mode: "update"
+      note: "Record the 2026-12-19 removal of the retired Sonnet 4.5 binding and the ADR 0016 exception"
 ---
 
 # Carry the Claude Sonnet 4.5 binding through its retirement without silent catalog removal
@@ -152,6 +157,17 @@ To see it working: build any module that mentions `anthropic_claude_sonnet_4_5` 
   fact can be planned separately if a consumer needs to filter `allModels`.
   Date: 2026-10-02
 
+
+- Decision: remove the Sonnet 4.5 binding now, in the unreleased breaking release, instead of
+  deprecating it first. This supersedes the 2026-10-02 decision for this one binding only.
+  Rationale: the user chose this on 2026-12-19. Anthropic retired the model on 2026-11-30, and
+  a live request on 2026-12-19 returned HTTP 404, so the binding can only fail at runtime.
+  ADR 0016 now carries a narrow exception for bindings of already retired models. The live
+  budget-thinking smoke case moved to `claude-haiku-4-5`, which covers this plan's Milestone 3
+  smoke goal. That model has no retirement date yet. The other retired OpenAI bindings, the
+  deprecation pragma mechanism (Milestone 1) and the retained entries (Milestone 2) are still
+  this plan's work. Sonnet 4.5 no longer needs them.
+  Date: 2026-12-19
 
 ## Outcomes & Retrospective
 
