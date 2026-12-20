@@ -231,3 +231,17 @@ artifacts. Use the effective thinking field after applying output caps.
 Earlier assistant history can still be replayed. Appending a matching tool
 result produces the user turn needed to continue after a tool call.
 [Claude API errors](https://platform.claude.com/docs/en/api/errors#prefill-not-supported)
+
+## Async tools and the 2026-10-21 API version (2026-12-19)
+
+`supportsAsyncTools` records whether an Anthropic model accepts running tool results and the
+`wait_20261101` tool. It follows this record's contract: it is curated with a source, rendered
+into `anthropic.json` and generated. The Models API's `capabilities.async_tools.supported`
+is a source for curators, never a request-time lookup.
+
+Since the Claude adapter sends `anthropic-version: 2026-10-21`
+([0033](0033-the-claude-adapter-sends-one-pinned-anthropic-api-version.md)), that API version
+forbids sampling on every model, whatever this field says. `supportsSamplingParameters` stays
+in the record as a fact about the model under `2023-06-01`, and the Claude adapter no longer
+reads it. A rule the API version imposes on every model belongs to the adapter and its pinned
+version, not to the catalog.

@@ -1,0 +1,95 @@
+{
+  "abandoned_calls": 0,
+  "case": "async-fable52-loop",
+  "detail": "ok",
+  "end_turn_before_late_result": false,
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model_calls": 3,
+  "observed_model": "claude-fable-5-2",
+  "options": {
+    "budget": 6,
+    "max_tokens": 4096,
+    "thinking": "high",
+    "timeout_ms": 120000
+  },
+  "requested_model": "claude-fable-5-2",
+  "responses": [
+    {
+      "cost": {
+        "basis": {
+          "estimate_reasons": [],
+          "sources": [
+            "standard_token_rates"
+          ]
+        },
+        "breakdown": {
+          "cached_input_usd": 0,
+          "cached_write_usd": 0,
+          "input_usd": 0.004912,
+          "output_usd": 0.00108
+        },
+        "usd": 0.005992
+      },
+      "error_category": null,
+      "has_evidence": true,
+      "http_status": null,
+      "stop_reason": "ToolUse",
+      "thinking_blocks": 0,
+      "tool_calls": [
+        "run_tests"
+      ]
+    },
+    {
+      "cost": {
+        "basis": {
+          "estimate_reasons": [],
+          "sources": [
+            "standard_token_rates"
+          ]
+        },
+        "breakdown": {
+          "cached_input_usd": 0,
+          "cached_write_usd": 0,
+          "input_usd": 0.00584,
+          "output_usd": 0.0010
+        },
+        "usd": 0.00684
+      },
+      "error_category": null,
+      "has_evidence": true,
+      "http_status": null,
+      "stop_reason": "ToolUse",
+      "thinking_blocks": 0,
+      "tool_calls": [
+        "wait"
+      ]
+    },
+    {
+      "cost": {
+        "basis": {
+          "estimate_reasons": [],
+          "sources": [
+            "standard_token_rates"
+          ]
+        },
+        "breakdown": {
+          "cached_input_usd": 0,
+          "cached_write_usd": 0,
+          "input_usd": 0.007264,
+          "output_usd": 0.00272
+        },
+        "usd": 0.009984
+      },
+      "error_category": null,
+      "has_evidence": true,
+      "http_status": null,
+      "stop_reason": "Stop",
+      "thinking_blocks": 1,
+      "tool_calls": []
+    }
+  ],
+  "running_then_final": true,
+  "schema": "baikai.async-tools-smoke/1",
+  "status": "passed",
+  "wait_called": true
+}

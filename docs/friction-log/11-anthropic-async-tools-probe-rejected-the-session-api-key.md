@@ -6,13 +6,18 @@ generated:
   by: "claude-code/claude-opus-5-5"
   at: "2026-12-13T06:45:19Z"
 frictionId: FRIC-11
-status: logged
+status: "resolved"
 impact: blocked
 kind: environment
 origin: "mori://shinzui/baikai"
 affects: "https://api.anthropic.com/v1/messages"
 plan: "docs/plans/108-support-asynchronous-tool-results-and-the-wait-tool-on-claude-messages.md"
 workaround: "Proceed with offline milestones 2-4; leave the API-version decision and live acceptance outstanding"
+resolution: "The user created a new Anthropic API key in .envrc.local on 2026-12-19; the probe and both live smoke cases then passed."
+amended:
+  - by: "claude-code/claude-opus-5-5"
+    at: "2026-12-20T04:22:06Z"
+    change: "Resolved: a new key replaced the invalid one and the blocked live steps ran"
 ---
 # Anthropic async-tools probe rejected the session API key
 

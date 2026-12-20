@@ -21,6 +21,11 @@ provenance:
       at: 2026-12-14T06:44:35Z
       mode: "update"
       note: "Record the switch to anthropic-version 2026-10-21 on every request, settling the version question"
+    - model: "claude-opus-5-5"
+      harness: "claude-code"
+      at: 2026-12-20T04:23:23Z
+      mode: "implement"
+      note: "Milestones 1 and 5 accepted live; FRIC-11 resolved; retrospective and ADR 0033 written"
 ---
 
 # Support asynchronous tool results and the wait tool on Claude Messages
@@ -64,14 +69,14 @@ later final result for the same call.
 
 ## Progress
 
-- [ ] Milestone 1 (prototype): a live probe establishes whether Messages accepts a running
-  result and the `wait_20261101` tool under baikai's `anthropic-version` (`2026-10-21` since
-  2026-12-13; the version decision is recorded in the Decision Log), and
-  records the streaming event types of a wait turn. The redacted outcome is saved under
-  `docs/validation/plan-108/`, and the Decision Log records the API-version decision.
-  Blocked on 2026-12-12: every probe request returned HTTP 401 `invalid x-api-key` with the
-  session's `ANTHROPIC_API_KEY` ([FRIC-11](../friction-log/11-anthropic-async-tools-probe-rejected-the-session-api-key.md)).
-  Rerun the probe in Concrete Steps with a working key.
+- [x] Milestone 1 (prototype, 2026-12-19): a live probe on `claude-haiku-5-5` under
+  `anthropic-version: 2026-10-21`, the version baikai sends (Decision Log, 2026-12-13),
+  returned HTTP 200 for all three requests. The running result and `wait_20261101` were
+  accepted, the model called `wait`, and the final answer named the failing test. A wait turn
+  streams only ordinary event types. Record: `docs/validation/plan-108/2026-12-probe.md`. The
+  2026-12-12 attempt had stopped at HTTP 401
+  ([FRIC-11](../friction-log/11-anthropic-async-tools-probe-rejected-the-session-api-key.md),
+  resolved by a new key).
 - [x] Milestone 2 (2026-12-12): core vocabulary and the catalog fact. `ToolProgress`,
   `WaitTool` and `Context.waitTool` exist, and `supportsAsyncTools` reaches the generated
   catalog for the nine supported models. OpenAI Chat, OpenAI Responses and both CLI providers
@@ -91,19 +96,15 @@ later final result for the same call.
   `AsyncToolsSpec` pass, including the observed kill of an abandoned worker and of a worker
   whose caller was killed during a held wait. The full offline gate passes: `baikai-test` 890,
   `baikai-openai-test` 379, `baikai-claude-test` 536, `doc-shapes` and `smoke-options`.
-- [ ] Milestone 5: live acceptance on Haiku 5.5 and Fable 5.2 passes and is recorded. User
-  documentation, CAP-4, the update-models skill and `CHANGELOG.md` describe the feature.
-  Handoff (2026-12-12): the documentation is done. It covers the "Asynchronous tool
-  results" section of `docs/user/tools.md`, the catalog fact in
-  `docs/user/models-and-providers.md`, CAP-4 evidence and a limits paragraph (its Shape is
-  unchanged), the update-models skill, the evidence 2.9 note and `CHANGELOG.md`. Strict
-  capability validation passes. `baikai-smoke/test/AsyncToolsSmoke.hs` implements both
-  cases, which select with `--case` alone. A run on 2026-12-12 reached
-  `https://api.anthropic.com/v1/messages` and stopped at HTTP 401 `AuthError`, which does
-  not count as acceptance. Remaining: with a working key, run the Milestone 1 probe, record
-  the API-version decision, then run both live cases and save their redacted summaries
-  under `docs/validation/plan-108/`.
-
+- [x] Milestone 5 (2026-12-19): live acceptance on Haiku 5.5 and Fable 5.2 passed and is
+  recorded. User documentation, CAP-4, the update-models skill and `CHANGELOG.md` describe the
+  feature. Both `async-haiku55-loop` and `async-fable52-loop` passed in three calls:
+  `run_tests`, `wait` after the running result, then the final answer. Neither abandoned a
+  call, and each saved context held one running result and one later final result. Cost:
+  0.000307 USD and 0.022816 USD. Under the same version, the sampling smoke cases on Sonnet
+  4.6, Haiku 4.5 and Sonnet 5 passed with `temperature` dropped, and Haiku 4.5 budget
+  thinking passed with signed replay. Records: `docs/validation/plan-108/smoke.md` and the
+  two `2026-12-19-async-*-loop.json` summaries.
 
 ## Surprises & Discoveries
 
@@ -204,7 +205,40 @@ later final result for the same call.
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+Completed 2026-12-19. Callers can now return a running result for a slow tool, declare
+Anthropic's `wait` tool, and deliver the final result later, on the nine catalog models with
+`supportsAsyncTools`. `runAsyncToolLoop` drives the protocol, answers wait calls, and kills
+unfinished workers on every exit. OpenAI Chat, OpenAI Responses and both CLI providers refuse
+async features before dispatch. Live runs on Haiku 5.5 and Fable 5.2 passed (Milestone 5).
+
+What changed from the plan:
+- The API-version question was settled by a user decision, not by the probe. On 2026-12-13
+  baikai began sending `2026-10-21` on every Messages request and dropping and recording
+  `temperature` and `top_p` on every Claude model. The probe then confirmed that version.
+  The wait-only header switch in the original Milestone 1 was never needed.
+- Under `2026-10-21`, `claude-hs` refuses an empty conversation locally, so a test that
+  streamed from an empty context now has one user message.
+- The live milestones waited a week for a working key
+  ([FRIC-11](../friction-log/11-anthropic-async-tools-probe-rejected-the-session-api-key.md),
+  resolved: the user created a new key). The offline milestones did not depend on it.
+
+Lessons:
+- Running results stream as ordinary blocks. The streaming assembler needed no change, and a
+  `wait` call is an ordinary `ToolCall`.
+- Re-exported record selectors make field names part of every importer's namespace, which is
+  why the loop result's fields are `loopContext`, `loopResponse` and `abandonedCalls`.
+
+Durable context moved to ADRs:
+- [0033](../adr/0033-the-claude-adapter-sends-one-pinned-anthropic-api-version.md): one pinned
+  API version and its request rules.
+- A dated section in
+  [0009](../adr/0009-provider-capability-facts-live-in-the-generated-catalog-record.md):
+  `supportsAsyncTools` as a catalog fact, and `supportsSamplingParameters` no longer read.
+
+Left outside this plan: Anthropic retired `claude-sonnet-4-5` on 2026-11-30, and live calls
+now return HTTP 404. It is still in `baikai/data/models/anthropic.json`, and the ordinary
+smoke run's `claude-sonnet-4-5-thinking-budget` case still names it. The next catalog refresh
+(the update-models skill) should remove it.
 
 
 ## Context and Orientation

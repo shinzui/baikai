@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-20
+* **Update**: FRIC-11 resolved: Resolved: a new key replaced the invalid one and the blocked live steps ran
+
 ## 2026-12-13
 * **Addition**: FRIC-11 records blocked environment friction with https://api.anthropic.com/v1/messages: Anthropic async-tools probe rejected the session API key
 
