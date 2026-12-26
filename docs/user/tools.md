@@ -323,8 +323,8 @@ keeps working, ends its turn, or calls Claude's built-in `wait` tool to
 pause until something arrives.
 
 Only models whose catalog record has `supportsAsyncTools` accept this. As
-of 2026-12-12 those are Fable 5.2, 5.1 and 5; Opus 5.5, 5 and 4.8;
-Sonnet 5.5 and 5; and Haiku 5.5. Every other model, the OpenAI Chat and
+of 2026-12-26 those are Fable 5.2, 5.1 and 5; Opus 5.6, 5.5, 5 and 4.8;
+Sonnet 5.6, 5.5 and 5; and Haiku 5.5. Every other model, the OpenAI Chat and
 Responses providers, and both CLI providers refuse a declared wait tool
 or async history locally with `InvalidRequest`, before credentials or the
 network are used.

@@ -47,10 +47,12 @@ recursive-schema case returns a terminal error naming `schema_enforcement_failed
   the streaming and blocking routes and in both tool loops, with usage and cost kept. Refusals stay
   `ContentFiltered`, and ADR 0018 records the rule. Five of the six new `SseSpec` cases failed before
   the change; all 525 Claude tests pass after it.
-- [ ] Milestone 2: both models are generated from curated facts and prices, and the offline suites
-  pin their request shaping and accounting.
-- [ ] Milestone 3: live text, tool and schema-failure cases pass on both models, and the
-  `JsonObject` question below is answered with recorded evidence.
+- [x] Milestone 2 (2026-12-26): both models are generated from curated facts and prices. The fetched
+  candidate and the generated module each gained exactly two entries. The core (892), Claude and
+  OpenAI (379) suites, `smoke-options` and `doc-shapes` pass.
+- [x] Milestone 3 (2026-12-26): the live text, tool and schema-failure cases passed on the first
+  attempt, and `JsonObject` is shown to fail on every Claude model and is now refused locally.
+  [Results](../validation/plan-109/smoke.md)
 
 
 ## Surprises & Discoveries
@@ -62,6 +64,10 @@ recursive-schema case returns a terminal error naming `schema_enforcement_failed
   response to the conversation and continues, which keeps a response that must be discarded.
 - No shipped binding is exposed. Anthropic returns this stop reason only on models later than
   Claude 5.5, and its migration guides say Opus 5.5 and earlier models do not return it.
+- The `JsonObject` probe on 2026-12-26 found an existing defect. The API returned HTTP 400 for the
+  schema `{"type":"object"}` on all 16 Claude catalog models: "For 'object' type,
+  'additionalProperties' must be explicitly set to false". `JsonObject` therefore already failed on
+  every shipped Claude binding.
 
 
 ## Decision Log
@@ -90,10 +96,28 @@ recursive-schema case returns a terminal error naming `schema_enforcement_failed
   one. Changing that is a separate question from this release.
   Date: 2026-12-26
 
+- Decision: refuse `JsonObject` in the adapter for every Claude model, not through a catalog fact.
+  Rationale: Milestone 3 proposed a catalog fact for the models shown to reject it. All of them do,
+  because the rule belongs to the API's schema validation. A flag with one value would describe
+  nothing. ADR 0033 records the rule.
+  Date: 2026-12-26
+
 
 ## Outcomes & Retrospective
 
-(To be filled during and after implementation.)
+Completed on 2026-12-26. A response that Anthropic says to discard now reaches the caller as a
+`DecodeFailure` with its usage and cost, and neither tool loop keeps it. Opus 5.6 and Sonnet 5.6 are
+in the catalog and passed live text, tool, signed-replay and structured-output checks. The recursive
+schema produced the real stop reason and the expected error.
+
+The live probe also showed that `JsonObject` had never worked on the current Claude API version. No
+test had sent it to the provider. It is now refused locally with a message that names `JsonSchema`.
+
+Not checked live: asynchronous tool results on the two new models, and Opus 5.6's data-retention
+error, because the test account meets the requirement. The async path is the one plan 108 verified on
+other models.
+
+ADR 0018 records the stop-reason rule and ADR 0033 the JSON rule. No friction entries were recorded.
 
 
 ## Context and Orientation
@@ -320,3 +344,6 @@ constructor to `Baikai.StopReason` or `Baikai.Error.ErrorCategory`, and it needs
 change. The SDK is `mori://shinzui/claude-hs/repos/claude-hs`. Hackage's latest release was 0.1.0.0
 on 2026-12-26. Check Hackage again before starting, in case a newer release has a constructor
 for this stop reason. No other open plan has to finish first.
+
+Revision 2026-12-26. Implementation replaced the proposed `JsonObject` catalog fact with an
+adapter-wide refusal, after the probe showed that every Claude model rejects the schema.

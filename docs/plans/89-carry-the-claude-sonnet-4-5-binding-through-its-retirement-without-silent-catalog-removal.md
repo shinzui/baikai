@@ -133,10 +133,10 @@ To see it working: build any module that mentions `anthropic_claude_sonnet_4_5` 
 
 - On 2026-12-26 a models.dev fetch still omitted the eight shut-down OpenAI IDs, and the refresh again
   copied only verified changes. Anthropic's deprecations page now recommends `claude-opus-5-6` or
-  `claude-opus-5-5` to replace `claude-opus-4-5`, still retiring on 2027-01-22. Keep
-  `claude-opus-5-5` in the deprecation text unless
-  [plan 109](109-handle-anthropic-schema-enforcement-failures-and-enable-claude-opus-5-6-and-sonnet-5-6.md)
-  has added the Opus 5.6 binding by then.
+  `claude-opus-5-5` to replace `claude-opus-4-5`, still retiring on 2027-01-22. Both
+  have bindings since
+  [plan 109](109-handle-anthropic-schema-enforcement-failures-and-enable-claude-opus-5-6-and-sonnet-5-6.md),
+  so the deprecation text can name either.
   [Anthropic model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations)
 
 

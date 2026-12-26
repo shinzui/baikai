@@ -412,15 +412,8 @@ verified changes rather than replacing the files with fetched output.
 
 Anthropic released [Claude Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/overview)
 and [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
-on 2026-12-21. The catalog does not include them yet. With structured output,
-these models can end a response with the stop reason `schema_enforcement_failed`,
-which means the output must be discarded. The Claude adapter currently reports
-that stop reason as a normal success.
-[Plan 109](../plans/109-handle-anthropic-schema-enforcement-failures-and-enable-claude-opus-5-6-and-sonnet-5-6.md)
-fixes that first and then adds both models. If you use either model through a
-[hand-rolled model](#hand-rolled-models) before then, do not rely on
-`Options.responseFormat`. Models up to Claude 5.5 and Fable 5.2 do not return
-this stop reason.
+on 2026-12-21. The catalog now has `anthropic_claude_opus_5_6` and
+`anthropic_claude_sonnet_5_6`, described in the next section.
 
 OpenAI released no new generally available text model after GPT-6.3 Astra. The
 refresh corrects two shipped bindings:
@@ -441,8 +434,45 @@ still refuses `CacheRetentionLong` on those bindings, because `12h` has not been
 tested on them. See [Prompt Caching](prompt-caching.md).
 
 Anthropic now recommends Opus 5.6 or Opus 5.5 to replace `claude-opus-4-5`, which
-retires on 2027-01-22. Use `anthropic_claude_opus_5_5` until Opus 5.6 is in the
-catalog. The scheduled OpenAI shutdowns are unchanged.
+retires on 2027-01-22. Both have bindings. The scheduled OpenAI shutdowns are unchanged.
+
+### Claude Opus 5.6 and Sonnet 5.6
+
+Both models use Claude Messages for streaming text, JSON schema output, function
+tools and asynchronous tool results. They accept text and images, with a
+1,000,000-token context and a 128,000-token output limit.
+
+| Model | Input | Output | Cache read | 5-minute write | 1-hour write |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Opus 5.6 | $4 | $20 | $0.20 | $5 | $8 |
+| Sonnet 5.6 | $2 | $10 | $0.10 | $2.50 | $4 |
+
+Prices are per million tokens and do not change with prompt length.
+[Pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+
+- **Thinking:** it is always on. With no `Options.thinking`, Anthropic uses
+  medium effort. `ThinkingNone` is sent as low effort and recorded as
+  `effort_clamped`.
+- **Tool choice and prefill:** a forced or named tool choice, or a final
+  assistant message, fails locally with `InvalidRequest`.
+- **Fast mode:** neither model has it on the Claude API. `SpeedFast` is dropped
+  and recorded. Opus 5.6 has fast mode only on Google Cloud.
+- **Data retention:** Opus 5.6 needs 30-day data retention unless your
+  organization is eligible for zero data retention. Other requests return HTTP
+  400. Sonnet 5.6 has no such requirement.
+- **Structured output:** handle the
+  [schema enforcement failure](#anthropic-schema-enforcement-failures). Schemas
+  with nonstandard keywords such as `nullable` or `x-*` return HTTP 400.
+- **Conversation history:** only append to it. Editing earlier messages, the
+  system prompt or tools invalidates later thinking blocks and returns HTTP 400.
+- **Changing models:** Opus 5.6 can read thinking from Sonnet 5.6, Fable 5.2 and
+  Opus 5.5. Sonnet 5.6 thinking carries over only to Opus 5.6. Opus 5.6 thinking
+  carries over to no other model.
+
+Text, tool and structured-output requests passed live on both models on
+2026-12-26. [Results](../validation/plan-109/smoke.md)
+[Opus 5.6 migration](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)
+[Sonnet 5.6 migration](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide)
 
 ### Claude Sonnet 4.5 removed
 
@@ -539,10 +569,10 @@ cabal test baikai-smoke:baikai-smoke --test-options='--new-models --require-keys
 ```
 
 The focused command selects Astra, Sol, Luna, GPT-6.1 Sol and Terra, and GPT-6.2 Astra and Sol through
-Responses and Fable 5.1, Fable 5.2, Opus 5.5, Sonnet 5.5, and Haiku 5.5 through Messages. Each model gets one text case and a
+Responses and Fable 5.1, Fable 5.2, Opus 5.5, Opus 5.6, Sonnet 5.5, Sonnet 5.6, and Haiku 5.5 through Messages. Each model gets one text case and a
 deterministic tool conversation, with 4096 output tokens per request, a
-120-second timeout, and at most four requests in the tool case. GPT-6.2 and
-Fable 5.2 use high effort for their tool cases to exercise reasoning replay.
+120-second timeout, and at most four requests in the tool case. GPT-6.2,
+Fable 5.2, Opus 5.6 and Sonnet 5.6 use high effort for their tool cases to exercise reasoning replay.
 Other cases use low effort. The runner prints readable results and a
 `baikai.new-model-smoke/1` JSON summary containing observed endpoint/model facts,
 identifiers, cost bases, and actual call and tool-dispatch counts. It does not
@@ -553,7 +583,8 @@ To reproduce only a diagnosed failing case, append `--case` and one of
 `astra-text`, `astra-tools`, `fable-text`, `fable-tools`, `fable52-text`, `fable52-tools`, `sol-text`,
 `sol-tools`, `luna-text`, `luna-tools`, `opus55-text`, `opus55-tools`,
 `sol61-text`, `sol61-tools`, `sonnet55-text`, `sonnet55-tools`, `haiku55-text`,
-`haiku55-tools`, `terra61-text`, or `terra61-tools` inside `--test-options`.
+`haiku55-tools`, `opus56-text`, `opus56-tools`, `sonnet56-text`,
+`sonnet56-tools`, `terra61-text`, or `terra61-tools` inside `--test-options`.
 Only the selected provider's credentials are required. Preserve
 each run's output separately: rerunning a live case can incur another charge.
 Passing offline tests or a keyless skip does not establish live model access.
@@ -835,8 +866,8 @@ shape selected by the model's compatibility record:
 | Destination | Mapping |
 |-------------|---------|
 | Native OpenAI | Uses `reasoning_effort` (Chat) or `reasoning.effort` (Responses). The catalog's accepted-effort policy controls the final value: GPT-5/o-series, Astra, GPT-6.1 Sol and GPT-6.2 Sol cannot disable reasoning; GPT-6 Sol/Luna accept `none`. Every replacement is recorded. |
-| Anthropic, `none` | Sends `thinking: {"type": "disabled"}` with no effort and no display where the catalog's `supportsThinkingDisabled` says the model accepts it. Opus 5.5, Sonnet 5.5, Fable 5 and Fable 5.1 reject it, so there `none` is sent as adaptive thinking at `low` effort and recorded as `effort_clamped`. |
-| Anthropic adaptive thinking | Maps `minimal` to `low` and sends `low`, `medium`, `high`, `xhigh`, and `max` explicitly. The provider default differs by model (Opus 5.5 and Haiku 5.5 default to `medium`, the others to `high`), so no level relies on it. |
+| Anthropic, `none` | Sends `thinking: {"type": "disabled"}` with no effort and no display where the catalog's `supportsThinkingDisabled` says the model accepts it. Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, and Fable 5, 5.1 and 5.2 reject it, so there `none` is sent as adaptive thinking at `low` effort and recorded as `effort_clamped`. |
+| Anthropic adaptive thinking | Maps `minimal` to `low` and sends `low`, `medium`, `high`, `xhigh`, and `max` explicitly. The provider default differs by model (Opus 5.5 and 5.6, Sonnet 5.6 and Haiku 5.5 default to `medium`, the others to `high`), so no level relies on it. |
 | Anthropic budget thinking | Uses token budgets of 1024, 2048, 8192, 16384, 24576, and 32768 respectively. |
 | DeepSeek, OpenRouter, and Together | Maps `none` and `minimal` to `low` and clamps `xhigh` and `max` to `high`. |
 | Z.ai and Qwen | Sends the host's boolean “enable thinking” control: `false` for `none`, `true` for every other level, whose depth is not represented. |
@@ -1204,3 +1235,13 @@ one: do not parse it or add it to the conversation. `runToolLoop` and
 A retry can succeed, but `isRetryable` is `False` because some schemas fail
 every time. If you retry, set a small limit.
 [Schema enforcement failures](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons#schema-enforcement-failed)
+
+## Plain JSON mode on Claude
+
+Anthropic has no mode for JSON without a schema, so the Claude Messages provider
+refuses `ResponseFormat.JsonObject` locally with `InvalidRequest`. Use
+`JsonSchema` and list the properties you need. Each object in the schema must set
+`additionalProperties` to `false`. Baikai used to send `{"type":"object"}` for
+`JsonObject`, which the API rejects with HTTP 400 on every Claude model in the
+catalog (checked 2026-12-26).
+[Schema rules](https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules)

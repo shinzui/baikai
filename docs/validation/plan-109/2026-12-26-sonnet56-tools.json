@@ -1,0 +1,121 @@
+{
+  "missing_environment_alternatives": [],
+  "results": [
+    {
+      "api": "AnthropicMessages",
+      "call_count": 2,
+      "case": "tools",
+      "detail": "ok",
+      "options": {
+        "max_tokens": 4096,
+        "max_turns": 4,
+        "thinking": "high",
+        "timeout_ms": 120000
+      },
+      "ran": true,
+      "requested_model": "claude-sonnet-5-6",
+      "responses": [
+        {
+          "cost": {
+            "basis": {
+              "estimate_reasons": [],
+              "sources": [
+                "standard_token_rates"
+              ]
+            },
+            "breakdown": {
+              "cached_input_usd": 0,
+              "cached_write_usd": 0,
+              "input_usd": 0.000982,
+              "output_usd": 0.006
+            },
+            "usd": 0.006982
+          },
+          "endpoint": {
+            "api": "anthropic-messages",
+            "baikai_version": "0.11.0.0",
+            "endpoint": "https://api.anthropic.com/v1/messages",
+            "implementation_version": "0.7.3.1",
+            "provider": "anthropic",
+            "transport": "http_api"
+          },
+          "error_category": null,
+          "http_status": null,
+          "observed_model": {
+            "observed": "claude-sonnet-5-6"
+          },
+          "provider_request_id": "[redacted]",
+          "reasoning_blocks": 1,
+          "reasoning_continuation_valid": true,
+          "response_id": "[redacted]",
+          "signed_reasoning_blocks": 1,
+          "stop_reason": "ToolUse",
+          "thinking_translation": {
+            "adjustments": [],
+            "budget_tokens": null,
+            "display_text": "summarized",
+            "effort_text": "high",
+            "mode": "adaptive",
+            "requested": "high",
+            "wire_field": "thinking"
+          }
+        },
+        {
+          "cost": {
+            "basis": {
+              "estimate_reasons": [],
+              "sources": [
+                "standard_token_rates"
+              ]
+            },
+            "breakdown": {
+              "cached_input_usd": 0,
+              "cached_write_usd": 0,
+              "input_usd": 0.00222,
+              "output_usd": 0.00016
+            },
+            "usd": 0.00238
+          },
+          "endpoint": {
+            "api": "anthropic-messages",
+            "baikai_version": "0.11.0.0",
+            "endpoint": "https://api.anthropic.com/v1/messages",
+            "implementation_version": "0.7.3.1",
+            "provider": "anthropic",
+            "transport": "http_api"
+          },
+          "error_category": null,
+          "http_status": null,
+          "observed_model": {
+            "observed": "claude-sonnet-5-6"
+          },
+          "provider_request_id": "[redacted]",
+          "reasoning_blocks": 0,
+          "reasoning_continuation_valid": true,
+          "response_id": "[redacted]",
+          "signed_reasoning_blocks": 0,
+          "stop_reason": "Stop",
+          "thinking_translation": {
+            "adjustments": [],
+            "budget_tokens": null,
+            "display_text": "summarized",
+            "effort_text": "high",
+            "mode": "adaptive",
+            "requested": "high",
+            "wire_field": "thinking"
+          }
+        }
+      ],
+      "signed_replay_checks": [
+        {
+          "equal": true,
+          "signed_block_count": 1
+        }
+      ],
+      "status": "passed",
+      "tool_dispatch_count": 1,
+      "verified_test_timestamp": "2041-03-17T09:26:53Z"
+    }
+  ],
+  "schema": "baikai.new-model-smoke/1"
+}

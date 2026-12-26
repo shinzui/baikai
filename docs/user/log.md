@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-26
+* **Update**: [Models & Providers](models-and-providers.md) covers Claude Opus 5.6 and Sonnet 5.6, `schema_enforcement_failed` errors, the refusal of `JsonObject` on Claude Messages, and long-context rates for GPT-5.5 and GPT-5.4. [Tools](tools.md) lists the new models for asynchronous tool results.
+
 ## 2026-12-19
 * **Update**: [Models & Providers](models-and-providers.md): `anthropic_claude_sonnet_4_5` is removed from the catalog, since Anthropic retired the model on 2026-11-30; the sampling passage names the generations that accepted sampling under `2023-06-01`.
 

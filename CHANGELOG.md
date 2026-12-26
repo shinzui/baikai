@@ -27,6 +27,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   empty conversation, which the Claude client now reports as `InvalidRequest`
   before dispatch. A caller can pin another version through `Model.headers` or
   `Options.headers`; sampling fields stay omitted.
+- The Claude Messages provider refuses `ResponseFormat.JsonObject` locally with
+  `InvalidRequest`. It used to send a bare `{"type":"object"}` schema, which
+  Anthropic rejects with HTTP 400 on every Claude model in the catalog. Use
+  `JsonSchema`. A compatible host that accepts the bare schema can still receive
+  it through `JsonSchema`, which is sent unchanged.
 
 ### Removed
 
@@ -71,6 +76,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   both CLI providers refuse a wait tool or async history before dispatch.
   `isWaitCall`, `hasAsyncToolHistory` and `refuseAsyncToolHistory` are exported
   from `Baikai.Context`.
+- Add `anthropic_claude_opus_5_6` and `anthropic_claude_sonnet_5_6` on Claude
+  Messages, with short and one-hour cache-write prices, local refusal of forced
+  tool choice and prefill, and asynchronous tool results. Neither has fast mode
+  on the Claude API. Opus 5.6 needs 30-day data retention unless your
+  organization is eligible for zero data retention.
 - Add GPT-6.3 Astra on OpenAI Responses and opt-in persistent reasoning on
   supported Responses models and Codex. Public sum types gain
   `ThinkingPersistent`, `ThinkingModePersistent`, `AssistantReplay`, and
