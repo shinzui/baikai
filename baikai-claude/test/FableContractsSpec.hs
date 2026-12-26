@@ -4,7 +4,7 @@
 module FableContractsSpec (tests) where
 
 import Baikai hiding (messages, model)
-import Baikai.Models.Generated (anthropic_claude_fable_5_1, anthropic_claude_fable_5_2, anthropic_claude_haiku_4_5, anthropic_claude_haiku_5_5, anthropic_claude_opus_5_5, anthropic_claude_opus_5_6, anthropic_claude_sonnet_4_6, anthropic_claude_sonnet_5_5, anthropic_claude_sonnet_5_6)
+import Baikai.Models.Generated (allModels, anthropic_claude_fable_5_1, anthropic_claude_fable_5_2, anthropic_claude_haiku_4_5, anthropic_claude_haiku_5_5, anthropic_claude_opus_5_5, anthropic_claude_opus_5_6, anthropic_claude_sonnet_4_6, anthropic_claude_sonnet_5_5, anthropic_claude_sonnet_5_6)
 import Baikai.Provider.Claude.Api (claudeMessagesProvider, claudeMessagesStream)
 import Baikai.Provider.Claude.Internal.Request qualified as R
 import Baikai.Provider.Claude.Internal.Stream (claudeMessagesStreamWith)
@@ -115,6 +115,16 @@ tests =
               Just _ -> do
                 (field "thinking" raw >>= field "type") @?= Just (String "adaptive")
                 (field "thinking" raw >>= field "budget_tokens") @?= Nothing,
+      testCase "JsonObject fails before the driver on every Claude model, and JsonSchema is sent unchanged" $ do
+        forM_ [m | m <- allModels, m.api == AnthropicMessages] $ \m -> do
+          sent <- newIORef False
+          response <- streamingComplete (claudeMessagesStreamWith (\_ _ _ -> writeIORef sent True)) m context (options & #responseFormat .~ Just JsonObject)
+          fmap (.category) (responseError response) @?= Just InvalidRequest
+          assertBool "names the alternative" (maybe False (T.isInfixOf "JsonSchema" . (.message)) (responseError response))
+          readIORef sent >>= (@?= False)
+        let bare = object ["type" .= String "object"]
+        (req, _) <- either (\e -> assertFailure (T.unpack e) >> fail "map") pure (R.mapRequest model context (options & #responseFormat .~ Just (JsonSchema (jsonSchemaFormat "any" bare))))
+        (field "output_config" (Aeson.toJSON req) >>= field "format" >>= field "schema") @?= Just bare,
       testCase "legacy serialized compat defaults to supporting forced choice" $ do
         let raw = case Aeson.toJSON defaultAnthropicMessagesCompat of Object o -> Object (KM.delete "supportsForcedToolChoice" o); v -> v
         case Aeson.fromJSON raw of

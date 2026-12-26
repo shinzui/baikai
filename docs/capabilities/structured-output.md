@@ -81,12 +81,14 @@ completeRequest model ctx opts
   the returned text validates against the schema you sent; enforcement is the
   host's. `StructuredSmoke` compensates by asserting the exact shape it asked
   for, which is a shape check rather than schema validation.
-- The two vendors are not byte-equivalent. Anthropic's `output_config` requires a
-  schema, so plain JSON-object mode downgrades to a permissive
-  `{"type":"object"}` schema there; and because Anthropic's structured outputs
-  are always schema-enforcing, baikai's `strict` flag has no wire analog and is
-  dropped. Both are documented in `mkAnthropicOutputConfig`, but a caller
-  comparing request bytes across vendors will see the difference.
+- The two vendors are not equivalent. Anthropic has no JSON mode without a
+  schema, so the Claude Messages provider refuses `JsonObject` locally with
+  `InvalidRequest`; use `JsonSchema` there. Anthropic's structured outputs are
+  always schema-enforcing, so baikai's `strict` flag has no wire analog and is
+  dropped.
+- Claude Opus 5.6, Sonnet 5.6 and later models can fail to match the schema.
+  Baikai reports that as a `DecodeFailure` error, and the caller must discard the
+  response.
 - Since baikai 0.6.0.0 the schema, its name and the `strict` flag live on a
   `JsonSchemaFormat` record inside the `JsonSchema` constructor rather than
   directly on it. As fields of a sum they were partial selectors: `name f` on a

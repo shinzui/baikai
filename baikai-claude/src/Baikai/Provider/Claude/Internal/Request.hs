@@ -291,7 +291,12 @@ mkAnthropicOutputConfig = \case
   JsonSchema spec -> case spec.schema of
     Aeson.Object schema -> Right (Messages.OutputConfig Nothing (Just schema))
     _ -> Left "Anthropic Messages requires the output schema to be a JSON object"
-  JsonObject -> Right (Messages.OutputConfig Nothing (Just (KeyMap.singleton "type" (Aeson.String "object"))))
+  -- 2026-12-26: Anthropic has no free-form JSON mode. A bare
+  -- {"type":"object"} schema returned a 400 on every catalog model, because
+  -- each object must set additionalProperties to false, which would allow
+  -- only {}.
+  -- https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules
+  JsonObject -> Left "Anthropic Messages has no free-form JSON mode, so JsonObject cannot be sent; use JsonSchema with a schema that lists the properties you need"
 
 computeCacheControl ::
   AnthropicMessagesCompat ->

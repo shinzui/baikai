@@ -68,9 +68,9 @@ data ResponseFormat
     JsonSchema !JsonSchemaFormat
   | -- | Plain-JSON mode: the model must emit syntactically valid JSON
     --   but is not constrained to a specific shape. Maps to OpenAI's
-    --   @{"type":"json_object"}@; on Anthropic (whose structured
-    --   outputs require a schema) it maps to a permissive
-    --   @{"type":"object"}@ schema.
+    --   @{"type":"json_object"}@. Anthropic Messages has no such mode,
+    --   so the Claude Messages provider refuses it with
+    --   'Baikai.Error.InvalidRequest'; use 'JsonSchema' there.
     JsonObject
   deriving stock (Eq, Show, Generic)
 

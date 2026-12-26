@@ -66,3 +66,17 @@ Moving to a newer version is a reviewed change:
   probe and async smoke cases passed, Sonnet 4.6, Haiku 4.5 and Sonnet 5 accepted requests
   whose sampling was dropped, and Haiku 4.5 budget thinking passed with signed replay
   ([records](../validation/plan-108/smoke.md)).
+
+## Update: no JSON mode without a schema (2026-12-26)
+
+The adapter used to send `ResponseFormat.JsonObject` as the schema `{"type":"object"}`. Under
+`2026-10-21` the API returned HTTP 400 for that schema on all 16 Claude models in the catalog,
+because every object must set `additionalProperties` to `false`. Adding that key would allow only
+`{}`, so no schema expresses "any JSON object".
+
+`mkAnthropicOutputConfig` therefore refuses `JsonObject` locally with `InvalidRequest` and names
+`JsonSchema` as the alternative. The rule belongs to the API and applies to every model, so it is
+in the adapter and is not a catalog fact under
+[0009](0009-provider-capability-facts-live-in-the-generated-catalog-record.md). A caller's
+`JsonSchema` is still sent unchanged, so a compatible host with looser rules stays reachable.
+[Probe results](../validation/plan-109/smoke.md)

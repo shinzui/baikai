@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-26
+* **Update**: CAP-5: Claude Messages refuses `JsonObject` locally, because the API rejects a schema without `additionalProperties: false`, and reports `schema_enforcement_failed` as a `DecodeFailure`. Live evidence is in `docs/validation/plan-109/smoke.md`. Unreleased; the since value is unchanged.
+
 ## 2026-12-19
 * **Update**: CAP-13 and CAP-11 live evidence: under `anthropic-version: 2026-10-21`, Sonnet 4.6, Haiku 4.5 and Sonnet 5 accepted requests with sampling dropped, and Haiku 4.5 budget thinking passed with signed replay (`docs/validation/plan-108/smoke.md`). The generated catalog no longer contains `claude-sonnet-4-5`.
 
