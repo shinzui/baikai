@@ -38,6 +38,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- The Claude Messages adapter reports the stop reason
+  `schema_enforcement_failed` as an error with category `DecodeFailure`. Claude
+  5.6 and later models send it when the output does not match the requested
+  JSON schema. It used to end as a normal `Stop`, and `runAsyncToolLoop` could
+  keep the response in history while a worker was running.
 - `openai_gpt_5_6` and `openai_gpt_5_6_sol` now use OpenAI's standard rates
   ($5/$30/$0.50/$6.25 per million, and $10/$45/$1/$12.50 above 272,000 input
   tokens). The promotional rates in the catalog ended on 2026-11-30.

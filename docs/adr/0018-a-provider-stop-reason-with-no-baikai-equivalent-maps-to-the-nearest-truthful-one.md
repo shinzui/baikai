@@ -127,3 +127,27 @@ moment — mid-upgrade, as a build failure. That is the intended trade.
 The alternative is a wildcard that makes the same decision silently and
 always the same way, which is how a stop reason that should have widened
 the sum gets quietly mapped to `Stop` and stays there.
+
+## Update: failures and unknown reasons in the Claude adapter (2026-12-26)
+
+Claude Opus 5.6 and Sonnet 5.6 added `schema_enforcement_failed`. It ends an
+HTTP 200 response whose output does not match the requested schema, and Anthropic
+says to discard that response. The call failed, so the rule above sends it to
+`ErrorReason`. Its error category is `DecodeFailure`: the output could not be
+delivered in the requested shape. It is not `ContentFiltered`, because nothing was
+filtered, and it is not retryable by default, because every attempt is billed and
+some schemas fail each time.
+
+`ErrorReason` therefore no longer implies a refusal in this adapter.
+`mapStopReason` now returns either a `Baikai.StopReason` or the `BaikaiError` that
+the provider's reason states, so a new failure cannot be mapped without choosing
+its error.
+
+The Claude SDK, `mori://shinzui/claude-hs`, decodes a reason it does not know as
+`UnknownStopReason`. A new provider reason therefore no longer breaks the build
+until the SDK gives it a constructor, and the compiler check described above
+covers only reasons the SDK names. An unknown reason maps to `Stop`, because
+nothing shows that the call failed. That choice hid `schema_enforcement_failed`
+until a release audit found it, so each model refresh must compare Anthropic's
+[stop-reason list](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons)
+with `mapStopReason`.

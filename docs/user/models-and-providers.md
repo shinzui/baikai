@@ -1187,3 +1187,20 @@ Baikai does not enable Anthropic server-side fallbacks. Applications own any
 subsequent call and model choice. Supporting provider-side model substitution
 would require per-attempt model, billing, compatibility and replay handling;
 see [ADR 0005](../adr/0005-what-baikai-deliberately-does-not-do.md).
+
+## Anthropic schema enforcement failures
+
+Claude Opus 5.6, Sonnet 5.6 and later models can fail to match the JSON schema
+in `Options.responseFormat`. Anthropic then ends the response with the stop
+reason `schema_enforcement_failed`. Baikai reports a terminal `EventError` with
+`BaikaiError.category = DecodeFailure`, and the message names the stop reason.
+The response keeps its usage and cost, because Anthropic bills it, and it can
+hold partial text.
+
+Read structured output only from a response without an error. Discard a failed
+one: do not parse it or add it to the conversation. `runToolLoop` and
+`runAsyncToolLoop` stop and leave it out of the returned context.
+
+A retry can succeed, but `isRetryable` is `False` because some schemas fail
+every time. If you retry, set a small limit.
+[Schema enforcement failures](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons#schema-enforcement-failed)

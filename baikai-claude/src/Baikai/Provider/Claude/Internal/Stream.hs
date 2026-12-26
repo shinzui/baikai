@@ -36,7 +36,7 @@ import Baikai.Context (Context (..))
 import Baikai.Context qualified as Context
 import Baikai.Cost (CostEstimateReason (CacheDurationNotReported, SpeedNotReported), estimateCost)
 import Baikai.Cost.Pricing qualified as Pricing
-import Baikai.Error (BaikaiError, contentFiltered, invalidRequest, providerError)
+import Baikai.Error (BaikaiError, contentFiltered, decodeError, invalidRequest, providerError)
 import Baikai.Evidence qualified as Ev
 import Baikai.Evidence.Build qualified as Build
 import Baikai.Http (canonicalBaseUrl)
@@ -599,8 +599,9 @@ data Assembler = Assembler
     cacheDuration :: !(Maybe CacheRetention),
     fastRequested :: !Bool,
     stopReason :: !Stop.StopReason,
-    -- | Refusal detail reported in the delta, consumed at message_stop.
-    stopDetails :: !(Maybe Messages.StopDetails),
+    -- | The failure the delta's stop reason reported, consumed at
+    -- message_stop. 'Nothing' when generation ended without one.
+    stopFailure :: !(Maybe BaikaiError),
     -- | Anthropic's own correlation identifier for this call, from the
     -- response headers.
     providerRequestId :: !(Ev.Observed Text),
@@ -637,7 +638,7 @@ emptyAssembler m s =
       cacheDuration = Nothing,
       fastRequested = False,
       stopReason = Stop.Stop,
-      stopDetails = Nothing,
+      stopFailure = Nothing,
       providerRequestId = Ev.Unobserved,
       observedModel = Ev.Unobserved,
       httpStatus = Nothing,
@@ -691,7 +692,9 @@ translateEvent raw ass now = case raw of
   Messages.ContentBlockStop idx ->
     handleBlockStop (fromIntegral idx) ass
   Messages.MessageDelta md su ->
-    let stopR = mapStopReason (md ^. #stopReason)
+    let (stopR, failure) = case mapStopReason (md ^. #stopDetails) (md ^. #stopReason) of
+          Left err -> (Stop.ErrorReason, Just err)
+          Right reason -> (reason, Nothing)
         u = ass ^. #usage
         -- @message_delta@ carries the call's final counts. Older models
         -- send only @output_tokens@; Claude 5 repeats the prompt-side
@@ -712,29 +715,12 @@ translateEvent raw ass now = case raw of
                   ((su ^. #cacheCreationInputTokens) <|> known Usage.CacheWriteUsage Usage.cacheWriteTokens)
                   (((su ^. #usageEvidence . #outputTokensDetails) >>= Messages.thinkingTokens) <|> (u ^. #reasoningTokens))
               )
-     in ([], ass & #stopReason .~ stopR & #stopDetails .~ (md ^. #stopDetails) & #usage .~ u' & #usageReported .~ True)
+     in ([], ass & #stopReason .~ stopR & #stopFailure .~ failure & #usage .~ u' & #usageReported .~ True)
   Messages.MessageStop ->
-    let reason = ass ^. #stopReason
-        -- A refusal is a filter: the content, not the transport, is
-        -- the problem, and a caller can branch on the category.
-        details = ass ^. #stopDetails
-        refusalCategory = details >>= \case Messages.RefusalDetails category _ _ -> category; _ -> Nothing
-        explanation = details >>= \case Messages.RefusalDetails _ detail _ -> detail; _ -> Nothing
-        refusal =
-          contentFiltered
-            ( "Anthropic refused to generate a response (stop_reason=refusal)"
-                <> maybe "" (\c -> " [category=" <> c <> "]") refusalCategory
-                <> maybe "" (": " <>) explanation
-            )
-            & #refusalCategory .~ refusalCategory
-        msg =
-          if reason == Stop.ErrorReason
-            then finalMessageOnError ass now (refusal ^. #message)
-            else finalMessage ass now
-        terminalEvent =
-          if reason == Stop.ErrorReason
-            then EventError (errorTerminal Nothing (ass ^. #responseId) reason msg refusal)
-            else EventDone (doneTerminal Nothing (ass ^. #responseId) reason msg)
+    let rid = ass ^. #responseId
+        terminalEvent = case ass ^. #stopFailure of
+          Just err -> EventError (errorTerminal Nothing rid Stop.ErrorReason (finalMessageOnError ass now (err ^. #message)) err)
+          Nothing -> EventDone (doneTerminal Nothing rid (ass ^. #stopReason) (finalMessage ass now))
      in ([terminalEvent], ass)
   Messages.UnknownEvent _ -> ([], ass)
 
@@ -1033,18 +1019,47 @@ usageBilling evidence =
           counts ^. #codeExecutionRequests
         ]
 
-mapStopReason :: Maybe Messages.StopReason -> Stop.StopReason
-mapStopReason = \case
-  Just Messages.EndTurn -> Stop.Stop
-  Just Messages.MaxTokensReached -> Stop.Length
-  Just Messages.StopSequence -> Stop.Stop
-  Just Messages.ToolUse -> Stop.ToolUse
+-- | Translate Anthropic's stop reason, or report the failure it states.
+-- The details accompany the reason and matter only to a refusal.
+mapStopReason :: Maybe Messages.StopDetails -> Maybe Messages.StopReason -> Either BaikaiError Stop.StopReason
+mapStopReason details = \case
+  Just Messages.EndTurn -> Right Stop.Stop
+  Just Messages.MaxTokensReached -> Right Stop.Length
+  Just Messages.StopSequence -> Right Stop.Stop
+  Just Messages.ToolUse -> Right Stop.ToolUse
   -- The turn was suspended mid-flight (a long-running server-side tool)
   -- and Anthropic expects the caller to send the message back to
   -- continue it. Nothing failed, so this is a stop, not an error;
   -- baikai's 'Stop.StopReason' has no constructor that says "resume me".
-  Just Messages.PauseTurn -> Stop.Stop
-  Just Messages.Refusal -> Stop.ErrorReason
-  Just Messages.ModelContextWindowExceeded -> Stop.Length
-  Just (Messages.UnknownStopReason _) -> Stop.Stop
-  Nothing -> Stop.Stop
+  Just Messages.PauseTurn -> Right Stop.Stop
+  Just Messages.Refusal -> Left (refusalError details)
+  Just Messages.ModelContextWindowExceeded -> Right Stop.Length
+  -- Claude 5.6 and later. claude-hs 0.1.0.0 has no constructor for it.
+  -- https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons#schema-enforcement-failed
+  Just (Messages.UnknownStopReason "schema_enforcement_failed") -> Left schemaEnforcementError
+  -- Nothing says an unfamiliar reason is a failure, so it is not
+  -- reported as one (ADR 0018).
+  Just (Messages.UnknownStopReason _) -> Right Stop.Stop
+  Nothing -> Right Stop.Stop
+
+-- | A refusal is a filter: the content, not the transport, is the
+-- problem, and a caller can branch on the category.
+refusalError :: Maybe Messages.StopDetails -> BaikaiError
+refusalError details =
+  contentFiltered
+    ( "Anthropic refused to generate a response (stop_reason=refusal)"
+        <> maybe "" (\c -> " [category=" <> c <> "]") category
+        <> maybe "" (": " <>) explanation
+    )
+    & #refusalCategory .~ category
+  where
+    (category, explanation) = case details of
+      Just (Messages.RefusalDetails c detail _) -> (c, detail)
+      _ -> (Nothing, Nothing)
+
+-- | The output does not match the requested schema. Not marked retryable:
+-- each attempt is billed, and some schemas fail every time.
+schemaEnforcementError :: BaikaiError
+schemaEnforcementError =
+  decodeError
+    "Anthropic could not match the output to the requested schema (stop_reason=schema_enforcement_failed). Discard this response. A limited number of retries can succeed; if they keep failing, simplify the schema."

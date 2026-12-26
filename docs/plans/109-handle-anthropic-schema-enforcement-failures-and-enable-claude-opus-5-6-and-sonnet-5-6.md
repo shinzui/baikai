@@ -10,6 +10,12 @@ provenance:
     model: "claude-opus-5-6"
     harness: "claude-code"
     at: 2026-12-26T19:40:30Z
+  revisions:
+    - model: "claude-opus-5-6"
+      harness: "claude-code"
+      at: 2026-12-26T20:18:37Z
+      mode: "implement"
+      note: "Implement the stop-reason mapping, both bindings and the live cases"
 ---
 
 # Handle Anthropic schema enforcement failures and enable Claude Opus 5.6 and Sonnet 5.6
@@ -37,9 +43,10 @@ recursive-schema case returns a terminal error naming `schema_enforcement_failed
 
 ## Progress
 
-- [ ] Milestone 1: a `schema_enforcement_failed` stop yields a `DecodeFailure` error on the
-  streaming and blocking routes and in both tool loops. Refusals stay `ContentFiltered`, and ADR
-  0018 records the rule.
+- [x] Milestone 1 (2026-12-26): a `schema_enforcement_failed` stop yields a `DecodeFailure` error on
+  the streaming and blocking routes and in both tool loops, with usage and cost kept. Refusals stay
+  `ContentFiltered`, and ADR 0018 records the rule. Five of the six new `SseSpec` cases failed before
+  the change; all 525 Claude tests pass after it.
 - [ ] Milestone 2: both models are generated from curated facts and prices, and the offline suites
   pin their request shaping and accounting.
 - [ ] Milestone 3: live text, tool and schema-failure cases pass on both models, and the

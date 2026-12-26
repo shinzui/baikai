@@ -13,6 +13,7 @@ import Baikai.Provider.Claude.Sse
 import Baikai.Usage qualified as Usage
 import Claude.Streaming qualified as Messages
 import Contract (assertErrorContract)
+import Control.Concurrent (threadDelay)
 import Control.Lens ((&), (.~), (^.))
 import Control.Monad (forM_)
 import Data.Aeson qualified as Aeson
@@ -21,7 +22,7 @@ import Data.ByteString.Char8 qualified as S8
 import Data.ByteString.Lazy qualified as LBS
 import Data.CaseInsensitive qualified as CI
 import Data.Generics.Labels ()
-import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Time.Clock (UTCTime)
@@ -270,6 +271,7 @@ blockClosingTests =
             isRetryable be @?= False
           other -> assertFailure ("expected a terminal EventError, got: " <> show (take 1 other)),
       refusalDetailTests,
+      schemaFailureTests,
       testCase "early EOF closes open blocks before the terminal" $ do
         (events, _) <- replayTranslate openTextBody
         assertBool "the partial transcript opened a text block" (not (null [() | TextStart {} <- events]))
@@ -642,6 +644,120 @@ refusalDetailTests =
       isRetryable be @?= False
       be ^. #refusalCategory @?= c
       be ^. #message @?= base <> maybe "" (\v -> " [category=" <> v <> "]") c <> maybe "" (": " <>) e
+
+-- | Claude 5.6 and later can end an HTTP 200 response with
+-- @schema_enforcement_failed@: the output does not match the requested
+-- schema and must be discarded. The rule follows the stop reason, not the
+-- model, so these fixtures use a Fable 5.2 binding.
+schemaFailureTests :: TestTree
+schemaFailureTests =
+  testGroup
+    "schema enforcement failures"
+    [ testCase "partial output ends the stream in a DecodeFailure that keeps content and usage" $ do
+        events <- replayStream 200 [] (schemaFailureBody ["{\"next\":", "{\"next\":"])
+        assertErrorContract events
+        case reverse events of
+          (EventError TerminalPayload {errorInfo = Just be, message = msg} : _) -> do
+            assertSchemaFailure be
+            [t | AssistantText (TextContent t) <- Vector.toList (messageBlocks msg)] @?= ["{\"next\":{\"next\":"]
+          other -> assertFailure ("expected a terminal EventError, got: " <> show (take 1 other)),
+      testCase "an empty response ends the stream in the same error" $ do
+        events <- replayStream 200 [] (schemaFailureBody [])
+        assertErrorContract events
+        terminalError events >>= assertSchemaFailure,
+      testCase "blocking completion reports the error with observed usage and cost" $
+        forM_ [["{\"next\":"], []] $ \chunks -> do
+          registry <- fable52Registry (schemaFailureBody chunks)
+          response <- completeRequestWith registry anthropic_claude_fable_5_2 (contextOf [user "Return JSON."]) schemaOptions
+          maybe (assertFailure "expected an error") assertSchemaFailure (responseError response)
+          response ^. #message . #stopReason @?= ErrorReason
+          response ^. #responseId @?= Just "msg_fable52"
+          response ^. #message . #usage . #inputTokens @?= 1000
+          response ^. #message . #usage . #outputTokens @?= 100
+          -- 1,000 input at $8/M plus 100 output at $40/M.
+          response ^. #message . #usage . #cost . #usd @?= 12 / 1000,
+      testCase "an unrecognized stop reason still ends as a stop" $ do
+        registry <- fable52Registry (stoppedBody "future_reason" ["done"])
+        response <- completeRequestWith registry anthropic_claude_fable_5_2 (contextOf [user "Reply."]) testOptions
+        responseError response @?= Nothing
+        response ^. #message . #stopReason @?= Stop,
+      testCase "runToolLoop returns the error and leaves the response out of history" $ do
+        registry <- fable52Registry (openToolBody "schema_enforcement_failed")
+        let ctx = contextOf [user "Search."] & #tools .~ Vector.singleton (mkTool "search" "Search" (Aeson.object []))
+            dispatch _ = assertFailure "a discarded tool call reached the dispatcher"
+        (history, response) <- runToolLoopWith registry 4 dispatch anthropic_claude_fable_5_2 ctx testOptions
+        maybe (assertFailure "expected an error") assertSchemaFailure (responseError response)
+        history ^. #messages @?= ctx ^. #messages,
+      testCase "runAsyncToolLoop stops with work running and abandons the open call" $ do
+        scripted <- newIORef [toolUseBody, schemaFailureBody ["{\"next\":"], stoppedBody "end_turn" ["unexpected continuation"]]
+        let driver call onMeta emit = do
+              body <- atomicModifyIORef' scripted (\case b : rest -> (rest, b); [] -> ([], []))
+              replayDriver 200 [] body call onMeta emit
+            produce = claudeMessagesStreamWith driver
+            ctx =
+              contextOf [user "Run the tests."]
+                & #tools .~ Vector.singleton (mkTool "run_tests" "Run tests" (Aeson.object []))
+                & #waitTool .~ Just (WaitTool (Just 600))
+            slow _ = pure (DispatchStarted (toolResultRunningText "running") (threadDelay 200000 >> pure (toolResultText "passed")))
+        registry <- newProviderRegistryFrom [claudeMessagesProvider & #stream .~ produce & #complete .~ streamingComplete produce]
+        result <- runAsyncToolLoopWith registry 6 slow anthropic_claude_fable_5_2 ctx schemaOptions
+        maybe (assertFailure "expected an error") assertSchemaFailure (responseError (loopResponse result))
+        map (^. #id_) (Vector.toList (abandonedCalls result)) @?= ["toolu_run"]
+        -- The question, the tool call and its running result; not the failed turn.
+        Vector.length (loopContext result ^. #messages) @?= 3
+        fmap length (readIORef scripted) >>= (@?= 1)
+    ]
+  where
+    schemaOptions =
+      testOptions
+        & #responseFormat .~ Just (JsonSchema (jsonSchemaFormat "answer" (Aeson.object ["type" Aeson..= ("object" :: Text.Text), "additionalProperties" Aeson..= False])))
+    assertSchemaFailure be = do
+      be ^. #category @?= DecodeFailure
+      isRetryable be @?= False
+      be ^. #refusalCategory @?= Nothing
+      assertBool "the message names the stop reason" ("schema_enforcement_failed" `Text.isInfixOf` (be ^. #message))
+
+schemaFailureBody :: [ByteString] -> [ByteString]
+schemaFailureBody = stoppedBody "schema_enforcement_failed"
+
+-- | A complete text turn, or an empty one, ending with the given stop reason.
+stoppedBody :: Text.Text -> [ByteString] -> [ByteString]
+stoppedBody reason chunks =
+  [fable52Start "{\"input_tokens\":1000,\"output_tokens\":0}"]
+    <> (if null chunks then [] else textBlock)
+    <> stopFrames reason
+  where
+    textBlock =
+      [frameOf "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}"]
+        <> [jsonFrame (Aeson.object ["type" Aeson..= ("content_block_delta" :: Text.Text), "index" Aeson..= (0 :: Int), "delta" Aeson..= Aeson.object ["type" Aeson..= ("text_delta" :: Text.Text), "text" Aeson..= S8.unpack chunk]]) | chunk <- chunks]
+        <> [frameOf "{\"type\":\"content_block_stop\",\"index\":0}"]
+
+-- | A tool call still open when the message stops.
+openToolBody :: Text.Text -> [ByteString]
+openToolBody reason =
+  [ fable52Start "{\"input_tokens\":1000,\"output_tokens\":0}",
+    frameOf "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_open\",\"name\":\"search\",\"input\":{}}}",
+    frameOf "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\"}}"
+  ]
+    <> stopFrames reason
+
+toolUseBody :: [ByteString]
+toolUseBody =
+  [ fable52Start "{\"input_tokens\":1000,\"output_tokens\":0}",
+    frameOf "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_run\",\"name\":\"run_tests\",\"input\":{}}}",
+    frameOf "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}",
+    frameOf "{\"type\":\"content_block_stop\",\"index\":0}"
+  ]
+    <> stopFrames "tool_use"
+
+stopFrames :: Text.Text -> [ByteString]
+stopFrames reason =
+  [ jsonFrame (Aeson.object ["type" Aeson..= ("message_delta" :: Text.Text), "delta" Aeson..= Aeson.object ["stop_reason" Aeson..= reason, "stop_details" Aeson..= Aeson.Null], "usage" Aeson..= Aeson.object ["output_tokens" Aeson..= (100 :: Int)]]),
+    frameOf "{\"type\":\"message_stop\"}"
+  ]
+
+jsonFrame :: Aeson.Value -> ByteString
+jsonFrame = frameOf . LBS.toStrict . Aeson.encode
 
 refusalWithDetails :: Aeson.Value -> [ByteString]
 refusalWithDetails details =
