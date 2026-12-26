@@ -234,7 +234,9 @@ tests =
             (openaiSpec, "gpt-6-luna", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 0.2 0.75 0.02 0.25) (Just 0.5)] (Just 0.25)),
             (anthropicSpec, "claude-fable-5-1", Model.PricingPolicy [] (Just 20)),
             (anthropicSpec, "claude-fable-5-2", Model.PricingPolicy [] (Just 16)),
-            (anthropicSpec, "claude-opus-5-5", Model.PricingPolicy [] (Just 8))
+            (anthropicSpec, "claude-opus-5-5", Model.PricingPolicy [] (Just 8)),
+            (anthropicSpec, "claude-opus-5-6", Model.PricingPolicy [] (Just 8)),
+            (anthropicSpec, "claude-sonnet-5-6", Model.PricingPolicy [] (Just 4))
           ]
           $ \(spec, mid, policy) -> do
             let refreshed = normalizeProvider spec (Map.singleton mid (sample & #modelId .~ mid))

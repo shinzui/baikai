@@ -398,6 +398,12 @@ anthropicInclude =
       -- https://platform.claude.com/docs/en/claude_api_primer
       -- https://platform.claude.com/docs/en/build-with-claude/fast-mode
       ("claude-opus-5-5", asyncTools opus55Facts),
+      -- 2026-12-26: always-on adaptive thinking; disabled thinking, forced
+      -- tool choice, sampling and prefill return 400. Fast mode for this
+      -- model is offered on Google Cloud only, not on the Claude API.
+      -- https://platform.claude.com/docs/en/models/opus-5-6/migration-guide
+      -- https://platform.claude.com/docs/en/build-with-claude/fast-mode#feature-availability
+      ("claude-opus-5-6", asyncTools alwaysThinking),
       -- 2026-08-27: adaptive-only, sampling parameters rejected with a
       -- 400 — same source.
       -- 2026-12-12: fast mode removed on 2026-11-30; speed "fast" now
@@ -423,6 +429,9 @@ anthropicInclude =
       -- https://platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5
       -- https://platform.claude.com/docs/en/build-with-claude/fast-mode
       ("claude-sonnet-5-5", asyncTools (adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False)),
+      -- 2026-12-26: the same request rules as Opus 5.6; no fast mode.
+      -- https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide
+      ("claude-sonnet-5-6", asyncTools alwaysThinking),
       -- 2026-08-27: as claude-opus-4-6 — budget deprecated but functional,
       -- sampling accepted; baikai prefers the non-deprecated shape — same
       -- source. Plan 40 left this membership to a live check that never
@@ -458,6 +467,8 @@ anthropicInclude =
     -- as capabilities.async_tools.supported.
     -- https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools
     asyncTools = #supportsAsyncTools .~ True
+    -- Opus 5.6 and Sonnet 5.6 joined the list on 2026-12-26.
+    alwaysThinking = adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False
     opus55Facts = adaptiveNoSampling & #supportsForcedToolChoice .~ False & #supportsThinkingDisabled .~ False & #fastModeCost ?~ CatalogCost 8 40 0.4 10
     -- 2026-09-23: Fable 5.1 and Opus 5.5 reject forced choice; older curated
     -- models accept it subject to their separate manual-thinking constraint.
@@ -753,6 +764,10 @@ pricingPolicies :: Map (Text, Text) Model.PricingPolicy
 pricingPolicies =
   Map.fromList
     [ (("anthropic", "claude-opus-5-5"), Model.PricingPolicy [] (Just 8)),
+      -- 2026-12-26: flat rates and separate 1h cache-write rates.
+      -- https://platform.claude.com/docs/en/about-claude/pricing#model-pricing
+      (("anthropic", "claude-opus-5-6"), Model.PricingPolicy [] (Just 8)),
+      (("anthropic", "claude-sonnet-5-6"), Model.PricingPolicy [] (Just 4)),
       (("anthropic", "claude-opus-5"), Model.PricingPolicy [] (Just 10)),
       (("anthropic", "claude-opus-4-8"), Model.PricingPolicy [] (Just 10)),
       -- 2026-11-20: Standard rates double for input and cache and increase

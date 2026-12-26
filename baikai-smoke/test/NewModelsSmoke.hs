@@ -60,8 +60,8 @@ runCase model keys workspace toolsCase = do
   pendingReplay <- newIORef Nothing
   comparisons <- newIORef ([] :: [(Int, Bool)])
   let gpt62 = isGPT62 model
-      fable52 = model ^. #modelId == "claude-fable-5-2"
-      checkClaudeReplay = fable52 && toolsCase
+      checkedClaude = isCheckedClaude model
+      checkClaudeReplay = checkedClaude && toolsCase
       checkDriver call meta emit = do
         pending <- atomicModifyIORef' pendingReplay (Nothing,)
         forM_ pending $ \(toolIds, blocks) -> do
@@ -123,8 +123,8 @@ runCase model keys workspace toolsCase = do
                 appendToolResult context resp dispatcher >>= loop (remaining - 1)
           else pure resp
       validEvidence evidence =
-        not fable52
-          || ( Ev.observedModel evidence == Ev.Observed "claude-fable-5-2"
+        not checkedClaude
+          || ( Ev.observedModel evidence == Ev.Observed (model ^. #modelId)
                  && evidence ^. #endpoint . #endpoint == Just "https://api.anthropic.com/v1/messages"
              )
   result <- trySync (loop (if toolsCase then 4 else 1) ctx)
@@ -157,9 +157,13 @@ runCase model keys workspace toolsCase = do
 isGPT62 :: Model -> Bool
 isGPT62 model = model ^. #modelId `elem` ["gpt-6.2-astra", "gpt-6.2-sol"]
 
+-- | Claude models whose observed model, endpoint and signed replay are checked.
+isCheckedClaude :: Model -> Bool
+isCheckedClaude model = model ^. #modelId `elem` ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6"]
+
 smokeEffort :: Model -> Bool -> ThinkingLevel
 smokeEffort model toolsCase
-  | toolsCase && (isGPT62 model || model ^. #modelId == "claude-fable-5-2") = ThinkingHigh
+  | toolsCase && (isGPT62 model || isCheckedClaude model) = ThinkingHigh
   | otherwise = ThinkingLow
 
 pongFormat :: ResponseFormat

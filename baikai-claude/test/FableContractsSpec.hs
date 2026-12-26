@@ -4,7 +4,7 @@
 module FableContractsSpec (tests) where
 
 import Baikai hiding (messages, model)
-import Baikai.Models.Generated (anthropic_claude_fable_5_1, anthropic_claude_fable_5_2, anthropic_claude_haiku_4_5, anthropic_claude_haiku_5_5, anthropic_claude_opus_5_5, anthropic_claude_sonnet_4_6, anthropic_claude_sonnet_5_5)
+import Baikai.Models.Generated (anthropic_claude_fable_5_1, anthropic_claude_fable_5_2, anthropic_claude_haiku_4_5, anthropic_claude_haiku_5_5, anthropic_claude_opus_5_5, anthropic_claude_opus_5_6, anthropic_claude_sonnet_4_6, anthropic_claude_sonnet_5_5, anthropic_claude_sonnet_5_6)
 import Baikai.Provider.Claude.Api (claudeMessagesProvider, claudeMessagesStream)
 import Baikai.Provider.Claude.Internal.Request qualified as R
 import Baikai.Provider.Claude.Internal.Stream (claudeMessagesStreamWith)
@@ -39,7 +39,7 @@ tests =
       samplingVersion,
       candidateCompleteAndStream,
       structuredCompletion,
-      testGroup "two consecutive tool rounds preserve signed and redacted thinking" (map signedReplayFixture fableModels),
+      testGroup "two consecutive tool rounds preserve signed and redacted thinking" (map signedReplayFixture alwaysThinkingModels),
       testCase "Opus 5.5 and Sonnet 5.5 reject forced tools and replay signed empty thinking" $
         forM_ [anthropic_claude_opus_5_5, anthropic_claude_sonnet_5_5] $ \opus -> do
           opus.api @?= AnthropicMessages
@@ -75,7 +75,7 @@ tests =
           field "temperature" (Aeson.toJSON req) @?= Nothing
           translation ^. #adjustments @?= [SamplingDroppedUnsupportedApi ["temperature"]],
       testCase "forced choices fail before the driver for complete and stream, including renamed models" $
-        forM_ (fableModels <> [model & #modelId .~ "renamed-generation"]) $ \m ->
+        forM_ (alwaysThinkingModels <> [model & #modelId .~ "renamed-generation"]) $ \m ->
           forM_ [ToolChoiceRequired, ToolChoiceSpecific "lookup"] $ \choice -> do
             sent <- newIORef False
             let never _ _ _ = writeIORef sent True
@@ -87,7 +87,7 @@ tests =
             assertBool "useful correction" (maybe False (T.isInfixOf "ToolChoiceAuto" . (.message)) (responseError response))
             readIORef sent >>= (@?= False),
       testCase "auto and none keep their exact wire meaning" $
-        forM_ fableModels $ \selected ->
+        forM_ alwaysThinkingModels $ \selected ->
           forM_ [(ToolChoiceAuto, "auto"), (ToolChoiceNone, "none")] $ \(choice, expected) -> do
             body <- newIORef Null
             let capture call _ emit = writeIORef body (call ^. #requestBody) >> send (textTurn selected ["done"]) emit
@@ -100,7 +100,7 @@ tests =
           (req, _) <- either (\e -> assertFailure (T.unpack e) >> fail "map") pure (R.mapRequest m context (options & #toolChoice .~ Just choice))
           (field "tool_choice" (Aeson.toJSON req) >>= field "type") @?= Just (String expected),
       testCase "unset effort is no preference and small caps never create a manual budget" $
-        forM_ fableModels $ \selected ->
+        forM_ alwaysThinkingModels $ \selected ->
           forM_ [Nothing, Just ThinkingMinimal, Just ThinkingLow, Just ThinkingMedium, Just ThinkingHigh, Just ThinkingXHigh, Just ThinkingMax] $ \level -> do
             let opts = options & #thinking .~ level & #maxTokens .~ Just 1
             (req, translation) <- either (\e -> assertFailure (T.unpack e) >> fail "map") pure (R.mapRequest selected context opts)
@@ -225,7 +225,7 @@ prefillTests =
             opts = options & #apiKey .~ Just (ApiKeyEnvChain [])
             renamed = model & #modelId .~ "renamed-generation"
         registry <- newProviderRegistryFrom [claudeMessagesProvider & #stream .~ produce & #complete .~ streamingComplete produce]
-        let restricted = [(m, textTail) | m <- fableModels <> [renamed]] <> [(model, addMessage emptyAssistant textTail), (model, toolTail), (model, signedTail)]
+        let restricted = [(m, textTail) | m <- alwaysThinkingModels <> [renamed]] <> [(model, addMessage emptyAssistant textTail), (model, toolTail), (model, signedTail)]
             cases = [(m, ctx, opts) | (m, ctx) <- restricted] <> [(anthropic_claude_haiku_4_5, textTail, opts & #thinking .~ Just ThinkingLow)]
         forM_ cases $ \(selected, ctx, configured) -> do
           events <- Stream.toList (streamRequestWith registry selected ctx configured)
@@ -332,8 +332,9 @@ candidateCompleteAndStream = testCase "candidate HTTP complete and stream agree 
 model :: Model
 model = anthropic_claude_fable_5_1
 
-fableModels :: [Model]
-fableModels = [model, anthropic_claude_fable_5_2]
+-- | Models with always-on thinking, no forced choice and no prefill.
+alwaysThinkingModels :: [Model]
+alwaysThinkingModels = [model, anthropic_claude_fable_5_2, anthropic_claude_opus_5_6, anthropic_claude_sonnet_5_6]
 
 -- | The one request plan 91 sends live to settle whether Haiku 5.5 accepts
 -- a forced tool choice alongside baikai's explicit adaptive thinking. The

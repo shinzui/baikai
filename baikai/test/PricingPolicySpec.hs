@@ -61,6 +61,14 @@ tests =
         (computeCostAtSpeed m SpeedFast u).usd @?= 10
         (computeCostForService (Just CacheRetentionLong) Nothing m observedFast).usd @?= 16
         Set.member (C.UnsupportedSpeed "fast") (computeCostForService (Just CacheRetentionLong) Nothing m observedFast).basis.estimateReasons @?= False,
+      testCase "Opus 5.6 and Sonnet 5.6 have flat rates, two cache-write durations and no fast rates" $
+        forM_ [(Models.anthropic_claude_opus_5_6, M.ModelCost 4 20 (1 / 5) 5, 8), (Models.anthropic_claude_sonnet_5_6, M.ModelCost 2 10 (1 / 10) (5 / 2), 4)] $ \(m, rates, longWrite) -> do
+          let u = U.zeroUsage & #cacheWriteTokens .~ 1000000
+          resolveRates (Just CacheRetentionShort) m (U.zeroUsage & #inputTokens .~ 999000) @?= Right rates
+          (computeCostWith (Just CacheRetentionShort) m u).usd @?= rates.cacheWriteCost
+          (computeCostWith (Just CacheRetentionLong) m u).usd @?= longWrite
+          m.fastModeCost @?= Nothing
+          Set.member (C.UnsupportedSpeed "fast") (computeCostAtSpeed m SpeedFast u).basis.estimateReasons @?= True,
       testCase "Sonnet 5.5 prices short and long cache writes and has no fast rates" $ do
         let m = Models.anthropic_claude_sonnet_5_5
             u = U.zeroUsage & #cacheWriteTokens .~ 1000000

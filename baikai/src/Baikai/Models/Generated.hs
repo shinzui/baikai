@@ -526,6 +526,45 @@ anthropic_claude_opus_5_5 =
             }
     }
 
+anthropic_claude_opus_5_6 :: Model
+anthropic_claude_opus_5_6 =
+  emptyModel
+    { modelId = "claude-opus-5-6",
+      name = "Claude Opus 5.6",
+      api = AnthropicMessages,
+      provider = "anthropic",
+      baseUrl = "https://api.anthropic.com",
+      reasoning = True,
+      input = [InputText, InputImage],
+      outputKind = GenerativeOutput,
+      cost =
+        ModelCost
+          { inputCost = 4 % 1,
+            outputCost = 20 % 1,
+            cacheReadCost = 1 % 5,
+            cacheWriteCost = 5 % 1
+          },
+      fastModeCost = Nothing,
+      pricingPolicy = Just (PricingPolicy [] (Just (8 % 1))),
+      contextWindow = 1000000,
+      maxOutputTokens = 128000,
+      headers = Map.empty,
+      compat =
+        CompatAnthropicMessages
+          defaultAnthropicMessagesCompat
+            { supportsLongCacheRetention = True,
+              supportsCacheControlOnTools = True,
+              sendSessionAffinityHeaders = False,
+              thinkingStyle = AnthropicThinkingAdaptive,
+              supportsSamplingParameters = False,
+              supportsFastMode = False,
+              supportsForcedToolChoice = False,
+              supportsThinkingDisabled = False,
+              supportsAsyncTools = True,
+              assistantPrefillPolicy = Just AnthropicPrefillUnsupported
+            }
+    }
+
 anthropic_claude_sonnet_4_6 :: Model
 anthropic_claude_sonnet_4_6 =
   emptyModel
@@ -609,6 +648,45 @@ anthropic_claude_sonnet_5_5 =
   emptyModel
     { modelId = "claude-sonnet-5-5",
       name = "Claude Sonnet 5.5",
+      api = AnthropicMessages,
+      provider = "anthropic",
+      baseUrl = "https://api.anthropic.com",
+      reasoning = True,
+      input = [InputText, InputImage],
+      outputKind = GenerativeOutput,
+      cost =
+        ModelCost
+          { inputCost = 2 % 1,
+            outputCost = 10 % 1,
+            cacheReadCost = 1 % 10,
+            cacheWriteCost = 5 % 2
+          },
+      fastModeCost = Nothing,
+      pricingPolicy = Just (PricingPolicy [] (Just (4 % 1))),
+      contextWindow = 1000000,
+      maxOutputTokens = 128000,
+      headers = Map.empty,
+      compat =
+        CompatAnthropicMessages
+          defaultAnthropicMessagesCompat
+            { supportsLongCacheRetention = True,
+              supportsCacheControlOnTools = True,
+              sendSessionAffinityHeaders = False,
+              thinkingStyle = AnthropicThinkingAdaptive,
+              supportsSamplingParameters = False,
+              supportsFastMode = False,
+              supportsForcedToolChoice = False,
+              supportsThinkingDisabled = False,
+              supportsAsyncTools = True,
+              assistantPrefillPolicy = Just AnthropicPrefillUnsupported
+            }
+    }
+
+anthropic_claude_sonnet_5_6 :: Model
+anthropic_claude_sonnet_5_6 =
+  emptyModel
+    { modelId = "claude-sonnet-5-6",
+      name = "Claude Sonnet 5.6",
       api = AnthropicMessages,
       provider = "anthropic",
       baseUrl = "https://api.anthropic.com",
@@ -1801,9 +1879,11 @@ allModels =
     anthropic_claude_opus_4_8,
     anthropic_claude_opus_5,
     anthropic_claude_opus_5_5,
+    anthropic_claude_opus_5_6,
     anthropic_claude_sonnet_4_6,
     anthropic_claude_sonnet_5,
     anthropic_claude_sonnet_5_5,
+    anthropic_claude_sonnet_5_6,
     deepseek_deepseek_chat,
     deepseek_deepseek_reasoner,
     openai_gpt_4_1,

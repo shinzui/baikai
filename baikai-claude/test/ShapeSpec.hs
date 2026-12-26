@@ -238,9 +238,8 @@ fastSpeedTests =
           value <- shapedBody m emptyContext opts
           lookupPath ["speed"] value @?= Just (String "fast")
           lookup "anthropic-beta" (headers m opts) @?= Just "fast-mode-2026-02-01",
-      testCase "a fast-mode request on claude-sonnet-5 omits speed and records the drop" $ do
-        let m = Models.anthropic_claude_sonnet_5
-            opts = emptyOptions & #speed .~ Just SpeedFast
+      testCase "a fast-mode request on a model without fast mode omits speed and records the drop" $ forM_ [Models.anthropic_claude_sonnet_5, Models.anthropic_claude_opus_5_6, Models.anthropic_claude_sonnet_5_6] $ \m -> do
+        let opts = emptyOptions & #speed .~ Just SpeedFast
         value <- shapedBody m emptyContext opts
         lookupPath ["speed"] value @?= Nothing
         lookup "anthropic-beta" (headers m opts) @?= Nothing

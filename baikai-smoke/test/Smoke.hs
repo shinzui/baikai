@@ -22,6 +22,7 @@ import Data.Vector qualified as Vector
 import InteractiveSmoke qualified
 import MultiHostSmoke qualified
 import NewModelsSmoke qualified
+import SchemaFailureSmoke qualified
 import SmokeOptions qualified
 import Streamly.Data.Stream qualified as Stream
 import StructuredSmoke qualified
@@ -41,25 +42,23 @@ main = do
   OpenAIResponses.register
   ClaudeCli.register
   CodexCli.register
-  if maybe False SmokeOptions.isCacheCase (SmokeOptions.selectedCase selected)
-    then case SmokeOptions.selectedCase selected of
-      Just name -> CacheSmoke.runOpenAICacheCase (SmokeOptions.requireKeys selected) name >> pure ()
-      Nothing -> pure ()
-    else
-      if maybe False SmokeOptions.isAsyncCase (SmokeOptions.selectedCase selected)
-        then mapM_ (AsyncToolsSmoke.runAsyncCase (SmokeOptions.requireKeys selected)) (SmokeOptions.selectedCase selected)
-        else
-          if SmokeOptions.newModels selected
-            then NewModelsSmoke.runNewModels (SmokeOptions.requireKeys selected) (SmokeOptions.selectedCase selected) >>= \ok -> unless ok exitFailure
-            else do
-              when (SmokeOptions.requireKeys selected) $ do
-                let groups = map caseEnvVars apiCases
-                env <- traverse (\name -> (name,) <$> lookupEnv name) (concat groups)
-                let missing = SmokeOptions.missingKeys env groups
-                unless (null missing) $ do
-                  hPutStrLn stderr ("[baikai-smoke] missing required environment alternatives: " <> show missing)
-                  exitFailure
-              runOrdinary
+  let required = SmokeOptions.requireKeys selected
+  case SmokeOptions.selectedCase selected of
+    Just name
+      | SmokeOptions.isCacheCase name -> () <$ CacheSmoke.runOpenAICacheCase required name
+      | SmokeOptions.isAsyncCase name -> AsyncToolsSmoke.runAsyncCase required name
+      | SmokeOptions.isSchemaCase name -> SchemaFailureSmoke.runSchemaFailureCase required name
+    chosen
+      | SmokeOptions.newModels selected -> NewModelsSmoke.runNewModels required chosen >>= \ok -> unless ok exitFailure
+      | otherwise -> do
+          when required $ do
+            let groups = map caseEnvVars apiCases
+            env <- traverse (\name -> (name,) <$> lookupEnv name) (concat groups)
+            let missing = SmokeOptions.missingKeys env groups
+            unless (null missing) $ do
+              hPutStrLn stderr ("[baikai-smoke] missing required environment alternatives: " <> show missing)
+              exitFailure
+          runOrdinary
 
 runOrdinary :: IO ()
 runOrdinary = do

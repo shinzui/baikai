@@ -20,12 +20,12 @@ main = do
   check "required ordinary mode" (parseSmokeOptions ["--require-keys"] == Right (SmokeOptions False True Nothing))
   check "reject unknown option" (case parseSmokeOptions ["--new-model"] of Left _ -> True; _ -> False)
   check "named case" (parseSmokeOptions ["--new-models", "--case", "astra-tools"] == Right (SmokeOptions True False (Just "astra-tools")))
-  check "twenty-four unique cases" (length caseNames == 24 && nub caseNames == caseNames)
+  check "twenty-eight unique cases" (length caseNames == 28 && nub caseNames == caseNames)
   check "Terra cases are available" (all (`elem` caseNames) ["terra61-text", "terra61-tools"])
   forM_ caseNames $ \name -> do
     check (name <> " selected alone") (parseSmokeOptions ["--new-models", "--require-keys", "--case", name] == Right (SmokeOptions True True (Just name)))
     check (name <> " excludes other cases") (selectCaseNames (Just name) == [name])
-    let expected = if name `elem` ["fable-text", "fable-tools", "fable52-text", "fable52-tools", "opus55-text", "opus55-tools", "sonnet55-text", "sonnet55-tools", "haiku55-text", "haiku55-tools"] then Just "anthropic" else Just "openai"
+    let expected = if name `elem` ["fable-text", "fable-tools", "fable52-text", "fable52-tools", "opus55-text", "opus55-tools", "sonnet55-text", "sonnet55-tools", "haiku55-text", "haiku55-tools", "opus56-text", "opus56-tools", "sonnet56-text", "sonnet56-tools"] then Just "anthropic" else Just "openai"
     check (name <> " credential group") (caseProvider name == expected)
   forM_ [("astra62-text", "gpt-6.2-astra", False), ("astra62-tools", "gpt-6.2-astra", True), ("sol62-text", "gpt-6.2-sol", False), ("sol62-tools", "gpt-6.2-sol", True)] $ \(label, ident, tools) ->
     case selectModelCases (Just label) of
@@ -38,11 +38,11 @@ main = do
   let openaiKeys = ["OPENAI_KEY", "OPENAI_API_KEY"]
       anthropicKeys = ["ANTHROPIC_KEY", "ANTHROPIC_API_KEY"]
       groups = [openaiKeys, anthropicKeys]
-  forM_ [("fable52-text", False), ("fable52-tools", True)] $ \(label, tools) ->
+  forM_ [("fable52-text", "claude-fable-5-2", False), ("fable52-tools", "claude-fable-5-2", True), ("opus56-text", "claude-opus-5-6", False), ("opus56-tools", "claude-opus-5-6", True), ("sonnet56-text", "claude-sonnet-5-6", False), ("sonnet56-tools", "claude-sonnet-5-6", True)] $ \(label, ident, tools) ->
     case selectModelCases (Just label) of
       [(selected, m, keys, toolsCase)] ->
-        check (label <> " routes to the Fable 5.2 Messages binding and credential group") $
-          (selected, modelId m, api m, keys, toolsCase) == (label, "claude-fable-5-2", AnthropicMessages, anthropicKeys, tools)
+        check (label <> " routes to its exact generated Messages binding and credential group") $
+          (selected, modelId m, api m, keys, toolsCase) == (label, ident, AnthropicMessages, anthropicKeys, tools)
       _ -> fail (label <> " did not select exactly one case")
   check "absent credentials" (missingKeys [] groups == groups)
   check "empty credentials" (missingKeys [("OPENAI_KEY", Just ""), ("ANTHROPIC_KEY", Nothing)] groups == groups)
@@ -64,6 +64,11 @@ main = do
     check (name <> " rejects new-models") (case parseSmokeOptions ["--new-models", "--case", name] of Left _ -> True; _ -> False)
     check (name <> " is not a new-model case") (name `notElem` caseNames)
     check "duplicate selectors refused" (case parseSmokeOptions ["--case", "openai-cache-chat", "--case", "astra-text", "--new-models"] of Left _ -> True; _ -> False)
+  forM_ schemaCaseNames $ \name -> do
+    check (name <> " standalone route") (parseSmokeOptions ["--case", name, "--require-keys"] == Right (SmokeOptions False True (Just name)))
+    check (name <> " schema route") (isSchemaCase name && not (isAsyncCase name) && caseProvider name == Just "anthropic")
+    check (name <> " rejects new-models") (case parseSmokeOptions ["--new-models", "--case", name] of Left _ -> True; _ -> False)
+    check (name <> " is not a new-model case") (name `notElem` caseNames)
   let thought summary signature = object ["type" .= String "thinking", "thinking" .= String summary, "signature" .= String signature]
       first = thought "" "signature-one"
       second = thought "summary" "signature-two"

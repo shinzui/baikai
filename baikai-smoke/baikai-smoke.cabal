@@ -65,6 +65,7 @@ test-suite baikai-smoke
     InteractiveSmoke
     MultiHostSmoke
     NewModelsSmoke
+    SchemaFailureSmoke
     SmokeOptions
     StructuredSmoke
     ThinkingSmoke
@@ -84,6 +85,7 @@ test-suite baikai-smoke
     base >=4.20 && <5,
     base64-bytestring,
     bytestring,
+    claude-hs,
     containers,
     directory,
     generic-lens,
