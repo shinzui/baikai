@@ -950,7 +950,7 @@ openai_gpt_5_4 =
             cacheWriteCost = 0 % 1
           },
       fastModeCost = Nothing,
-      pricingPolicy = Nothing,
+      pricingPolicy = Just (PricingPolicy [InputPriceTier 272000 (ModelCost (5 % 1) (45 % 2) (1 % 2) (0 % 1)) Nothing] Nothing),
       contextWindow = 1050000,
       maxOutputTokens = 128000,
       headers = Map.empty,
@@ -1028,7 +1028,7 @@ openai_gpt_5_5 =
             cacheWriteCost = 0 % 1
           },
       fastModeCost = Nothing,
-      pricingPolicy = Nothing,
+      pricingPolicy = Just (PricingPolicy [InputPriceTier 272000 (ModelCost (10 % 1) (45 % 1) (1 % 1) (0 % 1)) Nothing] Nothing),
       contextWindow = 1050000,
       maxOutputTokens = 128000,
       headers = Map.empty,

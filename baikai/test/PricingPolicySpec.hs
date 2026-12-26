@@ -29,6 +29,13 @@ tests =
             let u = U.zeroUsage & #inputTokens .~ (n - 2000) & #cacheReadTokens .~ 1000 & #cacheWriteTokens .~ 1000 & #outputTokens .~ 100
             resolveRates Nothing m u @?= Right expected
             (computeCost m u).usd @?= (fromIntegral (n - 2000) * expected.inputCost + 1000 * expected.cacheReadCost + 1000 * expected.cacheWriteCost + 100 * expected.outputCost) / 1000000,
+      testCase "GPT-5.5 and GPT-5.4 price the whole request at the long rates above 272K" $ do
+        forM_ [(Models.openai_gpt_5_5, M.ModelCost 5 30 (1 / 2) 0, M.ModelCost 10 45 1 0), (Models.openai_gpt_5_4, M.ModelCost (5 / 2) 15 (1 / 4) 0, M.ModelCost 5 (45 / 2) (1 / 2) 0)] $ \(m, standard, highRates) ->
+          forM_ [(272000, standard), (272001, highRates)] $ \(n, expected) -> do
+            let u = U.zeroUsage & #inputTokens .~ (n - 1000) & #cacheReadTokens .~ 1000 & #outputTokens .~ 100
+            resolveRates Nothing m u @?= Right expected
+            (computeCost m u).usd @?= (fromIntegral (n - 1000) * expected.inputCost + 1000 * expected.cacheReadCost + 100 * expected.outputCost) / 1000000
+        forM_ [Models.openai_gpt_5_4_mini, Models.openai_gpt_5_4_nano] $ \m -> m.pricingPolicy @?= Nothing,
       testCase "GPT-6.3 Astra applies Standard rates to all tokens at the cache-inclusive tier boundary" $ do
         let m = Models.openai_gpt_6_3_astra
             atThreshold = U.zeroUsage & #inputTokens .~ 270000 & #cacheReadTokens .~ 1000 & #cacheWriteTokens .~ 1000

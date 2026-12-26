@@ -792,6 +792,14 @@ pricingPolicies =
       (("openai", "gpt-5.6-sol"), gpt56SolPricing),
       (("openai", "gpt-5.6-terra"), Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 4 18 0.4 5) Nothing] Nothing),
       (("openai", "gpt-5.6-luna"), Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 0.4 1.8 0.04 0.5) Nothing] Nothing),
+      -- 2026-12-26: GPT-5.5 and GPT-5.4 double input and cached input and
+      -- charge 1.5x output for the whole request above 272K input tokens.
+      -- Neither bills cache writes. GPT-5.4 mini and nano have no long tier.
+      -- https://developers.openai.com/api/docs/models/gpt-5.5
+      -- https://developers.openai.com/api/docs/models/gpt-5.4
+      -- https://developers.openai.com/api/docs/pricing
+      (("openai", "gpt-5.5"), Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 10 45 1 0) Nothing] Nothing),
+      (("openai", "gpt-5.4"), Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 5 22.5 0.5 0) Nothing] Nothing),
       -- 2026-11-20: Messages accepts 1h cache writes on these models.
       -- https://platform.claude.com/docs/en/about-claude/pricing#model-pricing
       (("anthropic", "claude-fable-5"), Model.PricingPolicy [] (Just 20)),

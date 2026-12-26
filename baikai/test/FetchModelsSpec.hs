@@ -81,7 +81,7 @@ expectedOpenAI =
               outputKind = Baikai.Model.GenerativeOutput,
               cost = CatalogCost 2.5 15 0.25 0,
               fastModeCost = Nothing,
-              pricingPolicy = Nothing,
+              pricingPolicy = Just (Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 5 22.5 0.5 0) Nothing] Nothing),
               contextWindow = 1050000,
               maxOutputTokens = 128000,
               apiOverride = Nothing,
@@ -226,6 +226,8 @@ tests =
         forM_
           [ (openaiSpec, "gpt-6.3-astra", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 16 60 0.8 20) (Just 40)] (Just 20)),
             (openaiSpec, "gpt-6-astra", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 20 75 2 25) Nothing] Nothing),
+            (openaiSpec, "gpt-5.5", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 10 45 1 0) Nothing] Nothing),
+            (openaiSpec, "gpt-5.4", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 5 22.5 0.5 0) Nothing] Nothing),
             (openaiSpec, "gpt-5.6-sol", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 10 45 1 12.5) Nothing] Nothing),
             (openaiSpec, "gpt-5.6", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 10 45 1 12.5) Nothing] Nothing),
             (openaiSpec, "gpt-6-sol", Model.PricingPolicy [Model.InputPriceTier 272000 (Model.ModelCost 4 15 0.4 5) Nothing] Nothing),
