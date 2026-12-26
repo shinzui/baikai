@@ -408,6 +408,42 @@ keeps them, so the bindings stay unchanged. Until
 adds retained entries and deprecation pragmas, a refresh must copy only the
 verified changes rather than replacing the files with fetched output.
 
+### December 26 catalog refresh
+
+Anthropic released [Claude Opus 5.6](https://platform.claude.com/docs/en/models/opus-5-6/overview)
+and [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/sonnet-5-6/overview)
+on 2026-12-21. The catalog does not include them yet. With structured output,
+these models can end a response with the stop reason `schema_enforcement_failed`,
+which means the output must be discarded. The Claude adapter currently reports
+that stop reason as a normal success.
+[Plan 109](../plans/109-handle-anthropic-schema-enforcement-failures-and-enable-claude-opus-5-6-and-sonnet-5-6.md)
+fixes that first and then adds both models. If you use either model through a
+[hand-rolled model](#hand-rolled-models) before then, do not rely on
+`Options.responseFormat`. Models up to Claude 5.5 and Fable 5.2 do not return
+this stop reason.
+
+OpenAI released no new generally available text model after GPT-6.3 Astra. The
+refresh corrects two shipped bindings:
+
+- **`openai_gpt_5_5`:** above 272,000 input tokens the whole request costs $10,
+  $45 and $1 per million input, output and cache-read tokens.
+  [GPT-5.5](https://developers.openai.com/api/docs/models/gpt-5.5)
+- **`openai_gpt_5_4`:** above the same threshold the rates are $5, $22.50 and
+  $0.50. [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4)
+
+Both bindings used the short-context rates at every length, so earlier
+estimates for longer requests were half the actual input cost and two thirds of
+the actual output cost.
+
+OpenAI's [pricing page](https://developers.openai.com/api/docs/pricing) now lists
+12-hour cache-write rates for GPT-6 Astra, GPT-6 Sol and GPT-6.1 Sol. Baikai
+still refuses `CacheRetentionLong` on those bindings, because `12h` has not been
+tested on them. See [Prompt Caching](prompt-caching.md).
+
+Anthropic now recommends Opus 5.6 or Opus 5.5 to replace `claude-opus-4-5`, which
+retires on 2027-01-22. Use `anthropic_claude_opus_5_5` until Opus 5.6 is in the
+catalog. The scheduled OpenAI shutdowns are unchanged.
+
 ### Claude Sonnet 4.5 removed
 
 `anthropic_claude_sonnet_4_5` is no longer in the catalog. Anthropic retired
