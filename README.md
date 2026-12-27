@@ -119,6 +119,14 @@ distinguishes a blocked hook from an ordinary command failure. Run
 a local model fixture.
 [Integration evidence and limits](docs/improvement-requests/carry-caller-supplied-tool-policy-and-refusal-evidence-on-unattended-runs.md#codex-app-server-integration)
 
+## Upgrading from Baikai 0.11
+
+The [Seihou upgrade blueprint](blueprints/baikai-upgrade/README.md) helps
+existing projects migrate to the planned 0.12 core API. Preview the changes
+to command builders, record construction and tool policy before running
+the migration. The core version selects the migration. Adapter packages
+keep their own versions.
+
 ## Packages
 
 This is a multi-package project. Depend on `baikai` plus whichever vendor

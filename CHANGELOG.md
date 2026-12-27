@@ -7,6 +7,9 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+The [Baikai upgrade blueprint](blueprints/baikai-upgrade/README.md) guides
+consumers through the planned core 0.11.0.0 → 0.12.0.0 transition.
+
 ### Changed (breaking)
 
 - `claudeCliCommand`, `codexCliCommand` and `codexCliCommandWith` now return
