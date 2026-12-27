@@ -20,6 +20,7 @@ import Baikai.Provider.Claude.Cli qualified as ClaudeCli
 import Baikai.Trace (withTraceStreamWith)
 import Baikai.Trace.Event (TraceEvent (..))
 import Baikai.Trace.Sink (TraceSink (..))
+import CliProcessFixture qualified as Fixture
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO)
 import Control.Lens ((&), (.~), (^.))
 import Data.Aeson (Value (..))
@@ -47,7 +48,24 @@ tests =
     -- actually selects it. A pattern that matches nothing reports
     -- "All 0 tests passed".
     "CliEvidenceSpec: Claude CLI model-call evidence"
-    [ successEvidenceTest,
+    [ testCase "refusals survive direct and streamed success independently of evidence" $
+        withSystemTempDirectory "claude-denial" $ \dir -> do
+          exe <- Fixture.writeExecutable dir "claude" (fakeClaude (dir </> "args") (Just denialResult))
+          reg <- newProviderRegistryFrom [ClaudeCli.claudeCliProvider ClaudeCli.defaultClaudeCliConfig {ClaudeCli.executable = exe}]
+          let check opts = do
+                direct <- completeRequestWith reg testModel testContext opts
+                streamed <- Stream.fold (reassembleResponse testModel) (streamRequestWith reg testModel testContext opts)
+                mapM_
+                  ( \r -> do
+                      responseError r @?= Nothing
+                      flattenAssistantText (r ^. #message . #content) @?= "done"
+                      r ^. #message . #usage . #inputTokens @?= 3
+                      r ^. #responseId @?= Just "fixture"
+                      r ^. #toolReport @?= ToolReport (Reported [RefusedTool (Just "Bash") (Just (Command "echo a,b"))]) ClaudeSuccess
+                  )
+                  [direct, streamed]
+          mapM_ check [emptyOptions, baseOptions],
+      successEvidenceTest,
       silentToolTest,
       minimalCollapseTest,
       indistinguishableCallsTest,
@@ -327,6 +345,9 @@ recordedResult =
     \\"modelUsage\":{\"claude-opus-5[1m]\":{\"inputTokens\":2,\"outputTokens\":6}}}]"
 
 -- | A run that succeeded and said nothing about itself.
+denialResult :: Text
+denialResult = "{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"done\",\"is_error\":false,\"session_id\":\"fixture\",\"usage\":{\"input_tokens\":3,\"output_tokens\":2},\"permission_denials\":[{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo a,b\"}}]}"
+
 silentResult :: Maybe Text
 silentResult = Just "[{\"type\":\"result\",\"is_error\":false,\"result\":\"ok\"}]"
 

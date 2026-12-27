@@ -82,7 +82,14 @@ tests :: TestTree
 tests =
   testGroup
     "Baikai.Stream reassembly"
-    [ testCase "thinking signature and redacted flag survive lift + reassembly" $ do
+    [ testCase "refusals survive success and error terminals" $ do
+        let report = ToolReport (Incomplete [BlockedHook "thread" "turn" "run"]) Unconfirmed
+            check r = do
+              resp <- streamingComplete (liftCompleteToStream (\_ _ _ -> pure (r & #toolReport .~ report))) streamModel streamContext streamOptions
+              resp ^. #toolReport @?= report
+        check (responseWith Nothing [])
+        check (errorResponse streamModel epoch 0 (providerError "failed")),
+      testCase "thinking signature and redacted flag survive lift + reassembly" $ do
         let blocks =
               [ AssistantThinking signedThinking,
                 AssistantText (TextContent "answer")

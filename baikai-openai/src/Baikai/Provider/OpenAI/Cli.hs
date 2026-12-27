@@ -79,6 +79,7 @@ import Baikai.ResponseFormat (ResponseFormat (..), declaredStructuredOutput)
 import Baikai.StopReason (StopReason (..))
 import Baikai.Stream (liftCompleteToStream)
 import Baikai.ThinkingLevel (ThinkingLevel, renderThinkingLevel)
+import Baikai.ToolPolicy qualified as TP
 import Baikai.Usage (Usage, zeroUsage)
 import Control.Exception (IOException, SomeException, bracket, displayException, fromException, try)
 import Control.Exception qualified
@@ -411,7 +412,8 @@ consume start mkEv schemaSent m _ mOut mErr ph = do
                 Resp.responseId = report ^. #threadId,
                 Resp.latencyMs = millisBetween start end,
                 Resp.errorInfo = Nothing,
-                Resp.evidence = ev
+                Resp.evidence = ev,
+                Resp.toolReport = TP.emptyToolReport
               }
   where
     errorNow err = do

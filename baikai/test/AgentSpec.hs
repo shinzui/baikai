@@ -2,6 +2,7 @@ module AgentSpec (tests) where
 
 import Baikai.Agent
 import Baikai.Prelude
+import Baikai.ToolPolicy qualified as TP
 import Data.Text qualified as Text
 import System.Exit (ExitCode (..))
 import Test.Tasty (TestTree, testGroup)
@@ -369,7 +370,7 @@ failureRenderingTest =
           ]
         runFailures =
           [ SpawnFailed "/usr/local/bin/claude" "no such file or directory",
-            RunTimedOut (AgentTimedOut 90 OutputNotCaptured OutputNotCaptured),
+            RunTimedOut (AgentTimedOut 90 OutputNotCaptured OutputNotCaptured TP.emptyToolReport),
             MissingEnvironment ["KEIRO_PATH", "ANTHROPIC_API_KEY"],
             WorkingDirMissing "/tmp/gone"
           ]

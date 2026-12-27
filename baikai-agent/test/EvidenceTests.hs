@@ -15,6 +15,7 @@ module EvidenceTests (evidenceTests) where
 
 import Baikai.Agent
   ( AgentCommand (..),
+    AgentOutputFormat (..),
     AgentOutputMode (..),
     AgentPromptTransport (..),
     AgentProvider (..),
@@ -39,6 +40,7 @@ import Baikai.Evidence
     evidenceRequest,
     noThinkingRequested,
   )
+import Baikai.ToolPolicy
 import Control.Lens ((&), (.~), (^.))
 import Data.Aeson (Value (..))
 import Data.Aeson qualified as Aeson
@@ -65,7 +67,17 @@ evidenceTests :: TestTree
 evidenceTests =
   testGroup
     "unattended run evidence"
-    [ reportedRunTest,
+    [ testCase "JSON capture retains Claude denials on either exit without evidence" $ do
+        let denied = "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"done\",\"permission_denials\":[{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo a,b\"}}]}"
+            check code status = withFake "#!/bin/sh\necho '" denied ("'\nexit " <> code <> "\n") $ \dir exe -> do
+              runWith Nothing dir exe [] (#outputFormat .~ JsonFormat) >>= \o -> case o ^. #outcome of
+                Right r -> r ^. #toolReport @?= ToolReport (Reported [RefusedTool (Just "Bash") (Just (Command "echo a,b"))]) status
+                Left e -> assertFailure (show e)
+              o <- run Nothing dir exe []
+              fmap (^. #toolReport) (o ^. #outcome) @?= Right emptyToolReport
+        check "0" ClaudeSuccess
+        check "7" Unconfirmed,
+      reportedRunTest,
       silentToolTest,
       nonZeroExitTest,
       timedOutRunTest,

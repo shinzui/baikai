@@ -60,7 +60,21 @@ tests :: TestTree
 tests =
   testGroup
     "structured content"
-    [ testCase "data, scalar inputs and typed refusals round-trip" $ do
+    [ testCase "tool reports survive response and terminal JSON, including partial exec IDs"
+        $ forM_
+          [ emptyToolReport,
+            ToolReport (Reported []) ClaudeSuccess,
+            ToolReport (Incomplete [ExecDeclinedItem (Just "t") Nothing (Just "i"), ExecDeclinedItem Nothing Nothing Nothing]) Unconfirmed
+          ]
+        $ \report -> do
+          let r = responseFixture & #toolReport .~ report
+              terminal = doneTerminal Nothing Nothing Stop (assistant "done") & #toolReport .~ report
+          fmap (^. #toolReport) (parseEither responseFromJSON (responseToJSON r)) @?= Right report
+          A.eitherDecode (A.encode (EventDone terminal)) @?= Right (EventDone terminal)
+          case A.toJSON terminal of
+            A.Object o -> A.fromJSON (A.Object (KM.delete "toolReport" o)) @?= A.Success (terminal & #toolReport .~ emptyToolReport)
+            _ -> assertFailure "expected object",
+      testCase "data, scalar inputs and typed refusals round-trip" $ do
         A.eitherDecode (A.encode (AssistantData sample)) @?= Right (AssistantData sample)
         forM_ [A.Null, A.Bool True, A.String "日本語", A.toJSON ([1, 2] :: [Int]), value sample] $ \v -> do
           A.eitherDecode (A.encode (UserData v)) @?= Right (UserData v)

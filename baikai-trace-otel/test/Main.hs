@@ -24,6 +24,7 @@ import Baikai.Provider (apiProviderWith, registerApiProvider)
 import Baikai.Response (Response (..))
 import Baikai.StopReason (StopReason (..))
 import Baikai.Stream (liftCompleteToStream)
+import Baikai.ToolPolicy qualified as TP
 import Baikai.Trace (withTrace, withTraceStream)
 import Baikai.Trace.Event (TraceEvent (..))
 import Baikai.Trace.Sink (TraceSink (..), multiSink)
@@ -118,7 +119,8 @@ stubResponse a =
       responseId = Nothing,
       latencyMs = 0,
       errorInfo = Nothing,
-      evidence = Nothing
+      evidence = Nothing,
+      toolReport = TP.emptyToolReport
     }
 
 registerOk :: Api -> IO ()

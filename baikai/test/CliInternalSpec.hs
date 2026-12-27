@@ -249,7 +249,18 @@ claudeParserTests :: TestTree
 claudeParserTests =
   testGroup
     "claude -p --output-format json result"
-    [ testCase "a reported zero total retains its source instead of becoming missing cost" $ do
+    [ testCase "Claude preserves repeated, missing, malformed and partial denials" $ do
+        let denied = "{\"type\":\"assistant\",\"permission_denials\":[{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"a b\",\"body\":\"private\"}}]}"
+            entry = RefusedTool (Just "Write") (Just (FileTarget "a b"))
+            report = fst . observeClaude
+            final = "{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\",\"is_error\":false,\"permission_denials\":[]}"
+        report ("[" <> denied <> "," <> denied <> "," <> final <> "]") @?= ToolReport (Reported [entry, entry]) ClaudeSuccess
+        report ("[" <> denied <> ",{\"result\":\"ok\"}]") @?= ToolReport (Incomplete [entry]) Unconfirmed
+        report ("[" <> denied <> ",{\"result\":") @?= ToolReport (Incomplete [entry]) Unconfirmed
+        report "{\"permission_denials\":{},\"result\":\"ok\"}" @?= ToolReport (Incomplete [RefusedTool Nothing Nothing]) Unconfirmed
+        report "{\"permission_denials\":null,\"result\":\"ok\"}" @?= emptyToolReport
+        report "[{\"result\":\"ok\"},{}]" @?= emptyToolReport,
+      testCase "a reported zero total retains its source instead of becoming missing cost" $ do
         case decodeClaudeCliResult "{\"result\":\"ok\",\"is_error\":false,\"usage\":{\"input_tokens\":0},\"total_cost_usd\":0}" of
           Left err -> assertFailure (show err)
           Right report -> case report ^. #usage of
@@ -259,6 +270,7 @@ claudeParserTests =
             Nothing -> assertFailure "usage disappeared",
       testCase "a recorded run yields its text, session id, model, usage, and cost" $ do
         recorded <- BS.readFile "test/fixtures/claude-cli-result.json"
+        fst (observeClaude recorded) @?= ToolReport (Reported []) ClaudeSuccess
         case decodeClaudeCliResult recorded of
           Left err -> assertFailure ("expected the recording to decode: " <> show err)
           Right r -> do

@@ -33,6 +33,7 @@ import Baikai.Message (AssistantPayload (..), Message (..))
 import Baikai.Model (Model, emptyModel)
 import Baikai.Model qualified as Model
 import Baikai.StopReason (StopReason (..))
+import Baikai.ToolPolicy (ToolReport, emptyToolReport)
 import Baikai.Usage (zeroUsage)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -66,7 +67,8 @@ data Response = Response
     -- field is 'Nothing' on every path that never assembles a full
     -- response — a consumer that abandoned the stream early, or a
     -- dispatch that failed before any provider ran.
-    evidence :: !(Maybe ModelCallEvidence)
+    evidence :: !(Maybe ModelCallEvidence),
+    toolReport :: !ToolReport
   }
   deriving stock (Eq, Show, Generic)
 
@@ -90,7 +92,8 @@ emptyResponse =
       responseId = Nothing,
       latencyMs = 0,
       errorInfo = Nothing,
-      evidence = Nothing
+      evidence = Nothing,
+      toolReport = emptyToolReport
     }
 
 -- | Wrap the response payload as a conversation 'AssistantMessage'.
@@ -140,7 +143,8 @@ errorResponse m ts latency err =
       responseId = Nothing,
       latencyMs = latency,
       errorInfo = Just err,
-      evidence = Nothing
+      evidence = Nothing,
+      toolReport = emptyToolReport
     }
 
 -- | Structured output blocks in content order, independent of call evidence.

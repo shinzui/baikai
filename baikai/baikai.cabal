@@ -103,6 +103,7 @@ library
     Baikai.Stream.Event
     Baikai.ThinkingLevel
     Baikai.Tool
+    Baikai.ToolPolicy
     Baikai.Trace
     Baikai.Trace.Event
     Baikai.Trace.Sink

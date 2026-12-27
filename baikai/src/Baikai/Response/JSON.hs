@@ -5,6 +5,7 @@ module Baikai.Response.JSON (responseToJSON, responseFromJSON) where
 
 import Baikai.Internal.JSON (parseAssistant, parseEvidence)
 import Baikai.Response (Response (..))
+import Baikai.ToolPolicy (emptyToolReport)
 import Data.Aeson
 import Data.Aeson.Types (Parser)
 
@@ -20,6 +21,7 @@ responseToJSON r =
       "errorInfo" .= errorInfo r
     ]
       <> maybe [] (\e -> ["evidence" .= e]) (evidence r)
+      <> ["toolReport" .= toolReport r | toolReport r /= emptyToolReport]
 
 responseFromJSON :: Value -> Parser Response
 responseFromJSON = withObject "Response" $ \o ->
@@ -32,3 +34,4 @@ responseFromJSON = withObject "Response" $ \o ->
     <*> o .: "latencyMs"
     <*> o .:? "errorInfo"
     <*> (o .:? "evidence" >>= traverse parseEvidence)
+    <*> o .:? "toolReport" .!= emptyToolReport

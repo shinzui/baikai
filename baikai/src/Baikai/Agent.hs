@@ -81,7 +81,7 @@ module Baikai.Agent
     AgentCommand (..),
 
     -- * The run result
-    AgentRunResult (provider, exitCode, stdout, stderr, duration),
+    AgentRunResult (provider, exitCode, stdout, stderr, duration, toolReport),
     agentRunResult,
     AgentRunOutcome (..),
     agentRunOutcome,
@@ -98,6 +98,7 @@ where
 import Baikai.Evidence (ModelCallEvidence)
 import Baikai.Prelude
 import Baikai.ThinkingLevel (ThinkingLevel, renderThinkingLevel)
+import Baikai.ToolPolicy (ToolReport, emptyToolReport)
 import Data.ByteString (ByteString)
 import Data.Text qualified as Text
 import Data.Time.Clock (NominalDiffTime)
@@ -703,7 +704,8 @@ data AgentRunResult = AgentRunResult
     -- | The child's standard error, per the request's output mode.
     stderr :: !AgentCapturedOutput,
     -- | How long the run took.
-    duration :: !NominalDiffTime
+    duration :: !NominalDiffTime,
+    toolReport :: !ToolReport
   }
   deriving stock (Eq, Show, Generic)
 
@@ -715,7 +717,8 @@ agentRunResult p code elapsed =
       exitCode = code,
       stdout = OutputNotCaptured,
       stderr = OutputNotCaptured,
-      duration = elapsed
+      duration = elapsed,
+      toolReport = emptyToolReport
     }
 
 -- | Everything one finished unattended run produced: what happened, and
@@ -820,7 +823,8 @@ data AgentTimedOut = AgentTimedOut
     -- | Standard output drained before the group was killed.
     stdout :: !AgentCapturedOutput,
     -- | Standard error drained before the group was killed.
-    stderr :: !AgentCapturedOutput
+    stderr :: !AgentCapturedOutput,
+    toolReport :: !ToolReport
   }
   deriving stock (Eq, Show, Generic)
 

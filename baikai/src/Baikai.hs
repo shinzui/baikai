@@ -25,6 +25,7 @@ module Baikai
     module Baikai.StopReason,
     module Baikai.Message,
     module Baikai.Tool,
+    module Baikai.ToolPolicy,
     module Baikai.Context,
     module Baikai.Options,
     module Baikai.Response,
@@ -80,4 +81,5 @@ import Baikai.Stream
 import Baikai.Stream.Event
 import Baikai.ThinkingLevel
 import Baikai.Tool
+import Baikai.ToolPolicy
 import Baikai.Usage

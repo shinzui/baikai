@@ -51,6 +51,7 @@ import Baikai.Evidence (ModelCallEvidence)
 import Baikai.Internal.JSON (parseEvidence, parseMessage)
 import Baikai.Message (Message)
 import Baikai.StopReason (StopReason)
+import Baikai.ToolPolicy (ToolReport, emptyToolReport)
 import Data.Aeson
 import Data.Aeson.Types (Parser)
 import Data.Text (Text)
@@ -217,7 +218,8 @@ data TerminalPayload = TerminalPayload
     -- taught to build evidence. Both are distinct from evidence whose
     -- observed fields are 'Baikai.Evidence.Unobserved', which is a
     -- positive statement that the provider reported nothing back.
-    evidence :: !(Maybe ModelCallEvidence)
+    evidence :: !(Maybe ModelCallEvidence),
+    toolReport :: !ToolReport
   }
   deriving stock (Eq, Show, Generic)
   deriving anyclass (ToJSON)
@@ -237,7 +239,8 @@ doneTerminal ev rid r m =
       message = m,
       responseId = rid,
       errorInfo = Nothing,
-      evidence = ev
+      evidence = ev,
+      toolReport = emptyToolReport
     }
 
 -- | Build an error terminal payload carrying structured error detail.
@@ -260,7 +263,8 @@ errorTerminal ev rid r m e =
       message = m,
       responseId = rid,
       errorInfo = Just e,
-      evidence = ev
+      evidence = ev,
+      toolReport = emptyToolReport
     }
 
 -- | 'True' when the event terminates the stream — exactly one
@@ -294,6 +298,7 @@ instance FromJSON TerminalPayload where
       <*> o .:? "responseId"
       <*> o .:? "errorInfo"
       <*> (o .:? "evidence" >>= traverse parseEvidence)
+      <*> o .:? "toolReport" .!= emptyToolReport
 
 instance FromJSON AssistantMessageEvent where
   parseJSON = withObject "AssistantMessageEvent" $ \o -> do

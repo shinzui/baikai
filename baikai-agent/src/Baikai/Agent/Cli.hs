@@ -1280,6 +1280,7 @@ interpret options staged request result record evidenceNote = case result of
                 ( Aeson.object
                     ( [ "outcome" Aeson..= ("failed" :: Text),
                         "exitCode" Aeson..= failureExitCode failure,
+                        "toolReport" Aeson..= (timedOut ^. #toolReport),
                         "message" Aeson..= renderAgentRunFailure failure
                       ]
                         <> streamFields "stdout" (timedOut ^. #stdout)
@@ -1480,6 +1481,7 @@ resultJson record result =
   Aeson.object
     ( [ "outcome" Aeson..= ("ran" :: Text),
         "exitCode" Aeson..= resultExitCode result,
+        "toolReport" Aeson..= (result ^. #toolReport),
         "provider" Aeson..= renderAgentProvider (result ^. #provider),
         "durationSeconds" Aeson..= (realToFrac (result ^. #duration) :: Double)
       ]

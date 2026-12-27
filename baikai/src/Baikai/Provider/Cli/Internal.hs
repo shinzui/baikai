@@ -21,6 +21,7 @@ module Baikai.Provider.Cli.Internal
     parseCodexJsonlStream,
     ClaudeCliReport (..),
     decodeClaudeCliResult,
+    observeClaude,
 
     -- * Failures a CLI reports about its own arguments
     unsupportedFlagError,
@@ -55,6 +56,7 @@ import Baikai.Message
   )
 import Baikai.Provider.Cli.Process.Internal (withOwnedProcess, withOwnedWorker)
 import Baikai.StopReason (StopReason (..))
+import Baikai.ToolPolicy
 import Baikai.Usage (Usage (..))
 import Control.Applicative ((<|>))
 import Control.Exception
@@ -67,6 +69,9 @@ import Control.Exception
 import Control.Lens ((%~), (&), (.~), (^.))
 import Data.Aeson (Value (..), (.=))
 import Data.Aeson qualified as Aeson
+import Data.Aeson.Decoding (toEitherValue)
+import Data.Aeson.Decoding.ByteString (bsToTokens)
+import Data.Aeson.Decoding.Tokens qualified as Tok
 import Data.Aeson.Key (Key)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap (KeyMap)
@@ -470,21 +475,113 @@ data ClaudeCliReport = ClaudeCliReport
 -- @result@ is the terminal record. Both shapes are accepted because
 -- both have shipped.
 decodeClaudeCliResult :: ByteString -> Either BaikaiError ClaudeCliReport
-decodeClaudeCliResult bs = case Aeson.eitherDecodeStrict bs of
-  Left err -> Left (decodeError (Text.pack err))
-  Right (Array events) -> case findResultEvent events of
-    Nothing -> Left (decodeError "claude -p: no result event in stdout array")
-    Just ev -> parseResultEvent ev
-  Right v@(Object _) -> parseResultEvent v
-  Right _ -> Left (decodeError "claude -p: expected JSON object or array")
+decodeClaudeCliResult = snd . observeClaude
 
-findResultEvent :: Vector Value -> Maybe Value
-findResultEvent = Vector.find isResult
+-- | Inspect the whole document independently of decoding the final answer.
+-- Only complete top-level events (or complete denial entries in a cut-off
+-- result) can contribute observations during recovery.
+observeClaude :: ByteString -> (ToolReport, Either BaikaiError ClaudeCliReport)
+observeClaude bs = case toEitherValue tokens of
+  Right (v, remaining) | BS.all (`elem` [9, 10, 13, 32]) remaining ->
+    case v of
+      Array events | Just (earlier, final) <- Vector.unsnoc events -> observe (Vector.toList earlier) final
+      Object {} -> observe [] v
+      _ -> invalid
+  _ -> invalid
   where
-    isResult (Object o) = case KeyMap.lookup "type" o of
-      Just (String "result") -> True
-      _ -> False
-    isResult _ = False
+    tokens = bsToTokens bs
+    invalid =
+      let found = recoverDenials tokens
+       in ( ToolReport (if null found then Unavailable else Incomplete found) Unconfirmed,
+            Left (decodeError "claude -p: expected result object or nonempty event array")
+          )
+    observe earlier final =
+      let parsed = parseResultEvent final
+          fields = map denialField (earlier <> [final])
+          found = concatMap fst fields
+          coverage
+            | any snd fields = Incomplete found
+            | Object o <- final, Just (Array _) <- KeyMap.lookup "permission_denials" o = Reported found
+            | null found = Unavailable
+            | otherwise = Incomplete found
+          status
+            | Right r <- parsed,
+              not (Text.null (Text.strip (r ^. #result))),
+              successfulResult final,
+              all validEarlier earlier =
+                ClaudeSuccess
+            | otherwise = Unconfirmed
+       in (ToolReport coverage status, parsed)
+
+successfulResult :: Value -> Bool
+successfulResult (Object o) =
+  KeyMap.lookup "type" o == Just (String "result")
+    && KeyMap.lookup "subtype" o == Just (String "success")
+    && KeyMap.lookup "is_error" o == Just (Bool False)
+    && not (eventFailed o)
+successfulResult _ = False
+
+eventFailed :: KeyMap Value -> Bool
+eventFailed o =
+  KeyMap.lookup "type" o `elem` [Just (String "error"), Just (String "failed")]
+    || KeyMap.lookup "error" o `notElem` [Nothing, Just Null]
+    || KeyMap.lookup "is_error" o == Just (Bool True)
+    || maybe False (\t -> "error" `Text.isPrefixOf` t || t == "failed") (nonblank "subtype" o)
+    || nonblank "status" o `elem` [Just "failed", Just "error"]
+
+validEarlier :: Value -> Bool
+validEarlier v@(Object o) =
+  not (eventFailed o)
+    && KeyMap.lookup "is_error" o `elem` [Nothing, Just (Bool False)]
+    && case nonblank "type" o of
+      Nothing -> False
+      Just "result" -> successfulResult v && nonblank "result" o /= Nothing
+      Just _ -> True
+validEarlier _ = False
+
+nonblank :: Key -> KeyMap Value -> Maybe Text
+nonblank key o = case KeyMap.lookup key o of
+  Just (String t) | not (Text.null (Text.strip t)) -> Just t
+  _ -> Nothing
+
+denialField :: Value -> ([ToolRefusal], Bool)
+denialField (Object o) = case KeyMap.lookup "permission_denials" o of
+  Nothing -> ([], False)
+  Just Null -> ([], False)
+  Just (Array xs) -> (map refusal (Vector.toList xs), any malformed xs)
+  _ -> ([RefusedTool Nothing Nothing], True)
+  where
+    malformed Object {} = False
+    malformed _ = True
+denialField _ = ([], False)
+
+refusal :: Value -> ToolRefusal
+refusal (Object o) = RefusedTool (nonblank "tool_name" o) $ do
+  Object input <- KeyMap.lookup "tool_input" o
+  (Command <$> nonblank "command" input) <|> (FileTarget . Text.unpack <$> nonblank "file_path" input)
+refusal _ = RefusedTool Nothing Nothing
+
+-- Never search raw strings for JSON fragments. A prompt may itself contain
+-- text resembling a denial. Follow only the document's event/field tokens.
+recoverDenials :: Tok.Tokens k String -> [ToolRefusal]
+recoverDenials (Tok.TkArrayOpen events) = items (fst . denialField) recoverDenials events
+recoverDenials (Tok.TkRecordOpen fields) = go fields
+  where
+    go (Tok.TkPair "permission_denials" (Tok.TkArrayOpen xs)) = items (pure . refusal) entry xs
+    go (Tok.TkPair "permission_denials" value) = case toEitherValue value of
+      Right (Null, _) -> []
+      Right _ -> [RefusedTool Nothing Nothing]
+      Left _ -> []
+    go (Tok.TkPair _ value) | Right (_, rest) <- toEitherValue value = go rest
+    go _ = []
+    entry _ = [RefusedTool Nothing Nothing]
+recoverDenials _ = []
+
+items :: (Value -> [ToolRefusal]) -> (Tok.Tokens (Tok.TkArray k String) String -> [ToolRefusal]) -> Tok.TkArray k String -> [ToolRefusal]
+items project recover (Tok.TkItem t) = case toEitherValue t of
+  Left _ -> recover t
+  Right (v, rest) -> project v <> items project recover rest
+items _ _ _ = []
 
 parseResultEvent :: Value -> Either BaikaiError ClaudeCliReport
 parseResultEvent v = case parseEither parser v of
@@ -493,13 +590,17 @@ parseResultEvent v = case parseEither parser v of
   where
     parser = Aeson.withObject "claude-cli-result" $ \o -> do
       body <- o .: "result"
-      failed <- o .: "is_error"
+      failed <- o .:? "is_error" Aeson..!= False
+      case KeyMap.lookup "type" o of
+        Nothing -> pure ()
+        Just (String "result") -> pure ()
+        _ -> fail "expected final result"
       session <- o .:? "session_id"
       structured <- o .:? "structured_output"
       pure
         ClaudeCliReport
           { result = body,
-            isError = failed,
+            isError = failed || eventFailed o || maybe False (/= "success") (nonblank "subtype" o),
             sessionId = session,
             reportedModel = KeyMap.lookup "modelUsage" o >>= soleModelUsageKey,
             usage = claudeUsage o,

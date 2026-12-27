@@ -22,6 +22,11 @@ provenance:
       at: 2026-12-27T04:48:18Z
       mode: "update"
       note: "Require typed Claude settings, safe failure evidence, retained Codex blocks on timeout, partial exec attribution and native stock batch coverage."
+    - model: "gpt-6.3-astra"
+      harness: "codex-cli"
+      at: 2026-12-27T05:01:25Z
+      mode: "implement"
+      note: "Implement checked invocation policy, refusal reports, native and consumer probes and migration guidance."
 ---
 
 # Carry caller tool policy and refusal evidence through unattended and batch runs
@@ -41,7 +46,7 @@ The goal is to finish [IR-14](../improvement-requests/carry-caller-supplied-tool
 
 ## Progress
 
-- [ ] Milestone 1. Stock Claude completion and a captured unattended run report the same denials, including on failure, and distinguish silence from an explicit empty report.
+- [x] Milestone 1 (2026-12-26). Verified Claude denials, partial capture recovery, usage, optional evidence, stream replay and old JSON with GHC 9.12.4. The four offline suites passed (895 core, 563 Claude, 379 OpenAI, 120 agent). The baseline loopback probe passed on Codex 0.180.0.
 - [ ] Milestone 2. Typed policy reaches the right provider through both surfaces. Raw settings, ceiling violations and provider mismatches prevent launch. Claude receives the original file location and intact tool grants. Private diagnostics stay out of failure evidence.
 - [ ] Milestone 3. The unattended CLI, stock batch provider and scoped batch API pass native review, denial, isolation, cancellation and retry checks. A timed-out job retains observed blocks. Plain Codex reports declines even without a turn ID.
 - [ ] Milestone 4. A consumer using only public Baikai interfaces can enforce both batch and migration rules. User guides, compatibility notes and IR-14 evidence match the tested behavior.

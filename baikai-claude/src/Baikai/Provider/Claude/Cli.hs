@@ -69,6 +69,7 @@ import Baikai.ResponseFormat (ResponseFormat (..), declaredStructuredOutput)
 import Baikai.StopReason (StopReason (..))
 import Baikai.Stream (liftCompleteToStream)
 import Baikai.ThinkingLevel (ThinkingLevel (ThinkingMinimal, ThinkingNone, ThinkingPersistent), renderThinkingLevel)
+import Baikai.ToolPolicy
 import Baikai.Usage (Usage, zeroUsage)
 import Control.Exception (SomeException, displayException, fromException)
 import Control.Exception qualified
@@ -268,35 +269,37 @@ runClaudeCli cfg m ctx opts = do
             st
             mErr
         traverse (observeClaudeCli exe mReport st) prepared
-      failedWith mReport err = do
+      failedWith tools mReport err = do
         ev <- evidenceFor mReport Ev.CallFailed (Just err)
         let resp = Resp.errorResponse m end (millisBetween start end) err
-        pure resp {Resp.evidence = ev, Resp.responseId = mReport >>= (^. #sessionId)}
-      succeeded r = do
+        pure resp {Resp.toolReport = tools {completion = Unconfirmed}, Resp.evidence = ev, Resp.responseId = mReport >>= (^. #sessionId)}
+      succeeded tools r = do
         ev <- evidenceFor (Just r) Ev.CallSucceeded Nothing
         let resp = mkResponse m start end r
-        pure resp {Resp.evidence = ev}
+        pure resp {Resp.evidence = ev, Resp.toolReport = tools}
       schemaRequested = not (null (schemaArgs opts))
   case executed of
-    Left ex -> failedWith Nothing (exceptionToError ex)
-    Right (exitCode, out, err) -> case exitCode of
-      ExitFailure n ->
-        let stderr = Internal.decodeUtf8Lenient err
-            flagRejected
-              | schemaRequested = Internal.unsupportedFlagError "claude" "--json-schema" n stderr
-              | otherwise = Nothing
-         in failedWith Nothing (fromMaybe (processError n stderr) flagRejected)
-      ExitSuccess -> case Internal.decodeClaudeCliResult out of
-        Left e -> failedWith Nothing e
-        Right r
-          | r ^. #isError -> failedWith (Just r) (providerError (r ^. #result))
-          | schemaRequested -> case structuredBody r of
-              Left e -> failedWith (Just r) e
-              -- The body replaces 'result' before either the response
-              -- or its commitment is built, so the commitment covers
-              -- exactly the text the caller receives.
-              Right body -> succeeded (r & #result .~ body)
-          | otherwise -> succeeded r
+    Left ex -> failedWith emptyToolReport Nothing (exceptionToError ex)
+    Right (exitCode, out, err) ->
+      let (tools, parsed) = Internal.observeClaude out
+       in case exitCode of
+            ExitFailure n ->
+              let stderr = Internal.decodeUtf8Lenient err
+                  flagRejected
+                    | schemaRequested = Internal.unsupportedFlagError "claude" "--json-schema" n stderr
+                    | otherwise = Nothing
+               in failedWith tools (either (const Nothing) Just parsed) (fromMaybe (processError n stderr) flagRejected)
+            ExitSuccess -> case parsed of
+              Left e -> failedWith tools Nothing e
+              Right r
+                | r ^. #isError -> failedWith tools (Just r) (providerError (r ^. #result))
+                | schemaRequested -> case structuredBody r of
+                    Left e -> failedWith tools (Just r) e
+                    -- The body replaces 'result' before either the response
+                    -- or its commitment is built, so the commitment covers
+                    -- exactly the text the caller receives.
+                    Right body -> succeeded tools (r & #result .~ body)
+                | otherwise -> succeeded tools r
 
 -- | Fill in what the tool reported and what baikai knows about the
 -- process it launched.
@@ -365,7 +368,8 @@ mkResponse m start end r =
       Resp.responseId = r ^. #sessionId,
       Resp.latencyMs = millisBetween start end,
       Resp.errorInfo = Nothing,
-      Resp.evidence = Nothing
+      Resp.evidence = Nothing,
+      Resp.toolReport = emptyToolReport
     }
 
 -- | The tool's own token counts, or zeroes when it reported none.

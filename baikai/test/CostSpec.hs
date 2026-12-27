@@ -28,6 +28,7 @@ import Baikai.Response (Response (..), flattenAssistantBlocks)
 import Baikai.Speed (Speed (..))
 import Baikai.StopReason (StopReason (..))
 import Baikai.Stream (liftCompleteToStream)
+import Baikai.ToolPolicy qualified as TP
 import Baikai.Usage (Usage, zeroUsage)
 import Baikai.Usage qualified as Usage
 import Data.Aeson qualified as Aeson
@@ -156,7 +157,8 @@ attachCostTests =
           responseId = Nothing,
           latencyMs = 100,
           errorInfo = Nothing,
-          evidence = Nothing
+          evidence = Nothing,
+          toolReport = TP.emptyToolReport
         }
 
 -- Register a handler under a private API tag that returns a canned
@@ -182,7 +184,8 @@ cannedHaiku =
           responseId = Nothing,
           latencyMs = 7,
           errorInfo = Nothing,
-          evidence = Nothing
+          evidence = Nothing,
+          toolReport = TP.emptyToolReport
         }
 
 registerCanned :: Response -> IO ()

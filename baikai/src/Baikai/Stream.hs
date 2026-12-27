@@ -67,6 +67,7 @@ import Baikai.Stream.Event
     doneTerminal,
     errorTerminal,
   )
+import Baikai.ToolPolicy (ToolReport, emptyToolReport)
 import Baikai.Usage (zeroUsage)
 import Control.Applicative ((<|>))
 import Control.Exception (fromException)
@@ -219,6 +220,7 @@ data TerminalSeen = TerminalSeen
     -- | The evidence the provider adapter attached to its terminal
     -- event, copied onto the assembled 'Response' by 'finalizeState'.
     evidence :: !(Maybe ModelCallEvidence),
+    toolReport :: !ToolReport,
     failed :: !Bool
   }
   deriving stock (Show, Generic)
@@ -286,7 +288,7 @@ step s event
         s
           & #blocks %~ IntMap.insert i (AssistantToolCall tc)
           & #toolArgsBuf %~ IntMap.delete i
-      EventDone TerminalPayload {reason = r, message = msg, responseId = rid, evidence = ev} ->
+      EventDone TerminalPayload {reason = r, message = msg, responseId = rid, evidence = ev, toolReport = tools} ->
         s
           & #terminal
             .~ Just
@@ -295,10 +297,11 @@ step s event
                   message = msg,
                   errorInfo = Nothing,
                   evidence = ev,
+                  toolReport = tools,
                   failed = False
                 }
           & #responseId %~ (\old -> rid <|> old)
-      EventError TerminalPayload {reason = r, message = msg, responseId = rid, errorInfo = ei, evidence = ev} ->
+      EventError TerminalPayload {reason = r, message = msg, responseId = rid, errorInfo = ei, evidence = ev, toolReport = tools} ->
         s
           & #terminal
             .~ Just
@@ -307,6 +310,7 @@ step s event
                   message = msg,
                   errorInfo = ei,
                   evidence = ev,
+                  toolReport = tools,
                   failed = True
                 }
           & #responseId %~ (\old -> rid <|> old)
@@ -347,7 +351,8 @@ finalizeState s = do
         responseId = s ^. #responseId,
         latencyMs = latency,
         errorInfo = normalizedError,
-        evidence = terminalEvidence
+        evidence = terminalEvidence,
+        toolReport = maybe emptyToolReport (^. #toolReport) (s ^. #terminal)
       }
 
 -- | Project the event-assembled content in 'contentIndex' order,
@@ -532,8 +537,8 @@ eventsFor startTs resp =
       -- would build evidence and then drop it on the floor.
       ev = resp ^. #evidence
       terminalEvent = case responseError resp of
-        Just be -> EventError (errorTerminal ev rid reason msg be)
-        Nothing -> EventDone (doneTerminal ev rid reason msg)
+        Just be -> EventError (errorTerminal ev rid reason msg be & #toolReport .~ (resp ^. #toolReport))
+        Nothing -> EventDone (doneTerminal ev rid reason msg & #toolReport .~ (resp ^. #toolReport))
    in [EventStart StartPayload {partial = skeleton, responseId = rid}]
         <> blockEvents
         <> [terminalEvent]

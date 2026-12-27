@@ -73,11 +73,12 @@ import Baikai.Evidence.Build qualified as Build
 import Baikai.Provider.Cli.Internal
   ( ExecutableIdentity (..),
     cliResponseEnvelope,
-    decodeClaudeCliResult,
     executableIdentity,
+    observeClaude,
     parseCodexJsonlStream,
     subprocessStrength,
   )
+import Baikai.ToolPolicy qualified as TP
 import Baikai.Usage (Usage)
 import Control.Concurrent (ThreadId, forkIO, killThread, myThreadId, threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, putMVar, takeMVar)
@@ -193,12 +194,17 @@ runAgentCommand evidenceReq translation req cmd
             then pure (agentRunOutcome (Left (MissingEnvironment missing)))
             else do
               start <- getCurrentTime
-              result <- spawn req cmd
+              raw <- spawn req cmd
               end <- getCurrentTime
+              (tools, observations) <- observeToolOutput req raw
+              let result = case raw of
+                    Right ran -> Right (ran & #toolReport .~ tools)
+                    Left (RunTimedOut t) -> Left (RunTimedOut (t & #toolReport .~ tools))
+                    Left other -> Left other
               case evidenceReq of
                 Nothing -> pure (agentRunOutcome result)
                 Just wanted -> do
-                  built <- buildEvidence wanted translation req cmd start end result
+                  built <- buildEvidence wanted translation req cmd start end result observations
                   pure AgentRunOutcome {outcome = result, evidence = built}
   where
     refusals = agentEvidenceRefusals evidenceReq translation req
@@ -330,14 +336,14 @@ buildEvidence ::
   UTCTime ->
   UTCTime ->
   Either AgentRunFailure AgentRunResult ->
+  ToolObservations ->
   IO (Maybe ModelCallEvidence)
-buildEvidence wanted translation req cmd start end result =
+buildEvidence wanted translation req cmd start end result (session, model, tokens) =
   case evidenceStatus result of
     Nothing -> pure Nothing
     Just (st, failure) -> do
       cid <- newCallId
       identity <- executableIdentity (executableForEvidence req cmd)
-      (session, model, tokens) <- observeToolOutput (req ^. #provider) result
       pure . Just $
         baseEvidence
           wanted
@@ -480,27 +486,34 @@ requestedModelOf req = fromMaybe "" (req ^. #modelId)
 -- yields every complete line, which is more than nothing. Only the
 -- response commitment insists on complete output, because a digest of a
 -- truncated stream would stand for a response that was never seen whole.
+type ToolObservations = (Observed Text, Observed Text, Observed Usage)
+
 observeToolOutput ::
-  AgentProvider ->
+  AgentRunRequest ->
   Either AgentRunFailure AgentRunResult ->
-  IO (Observed Text, Observed Text, Observed Usage)
-observeToolOutput provider result = case capturedBytes result of
-  Nothing -> pure (Unobserved, Unobserved, Unobserved)
-  Just bytes -> case provider of
-    AgentClaude -> pure $ case decodeClaudeCliResult bytes of
-      Left _ -> (Unobserved, Unobserved, Unobserved)
-      Right report ->
-        ( observedOf (report ^. #sessionId),
-          observedOf (report ^. #reportedModel),
-          observedOf (report ^. #usage)
+  IO (TP.ToolReport, ToolObservations)
+observeToolOutput req result = case capturedBytes result of
+  Nothing -> pure (TP.emptyToolReport, none)
+  Just bytes -> case req ^. #provider of
+    AgentClaude -> do
+      let (tools, parsed) = observeClaude bytes
+      pure
+        ( adjust tools,
+          case parsed of
+            Left _ -> none
+            Right report -> (observedOf (report ^. #sessionId), observedOf (report ^. #reportedModel), observedOf (report ^. #usage))
         )
     AgentCodex -> do
       report <- parseCodexJsonlStream (Stream.fromList [bytes])
-      pure
-        ( observedOf (report ^. #threadId),
-          observedOf (report ^. #reportedModel),
-          observedOf (report ^. #usage)
-        )
+      pure (TP.emptyToolReport, (observedOf (report ^. #threadId), observedOf (report ^. #reportedModel), observedOf (report ^. #usage)))
+  where
+    none = (Unobserved, Unobserved, Unobserved)
+    adjust tools
+      | req ^. #outputFormat /= Agent.JsonFormat = TP.emptyToolReport
+      | Right ran <- result,
+        OutputCaptured _ <- ran ^. #stdout =
+          if ran ^. #exitCode == ExitSuccess then tools else tools {TP.completion = TP.Unconfirmed}
+      | otherwise = TP.incompleteReport tools
 
 observedOf :: Maybe a -> Observed a
 observedOf = maybe Unobserved Observed
@@ -634,7 +647,8 @@ consume req cmd start mIn mOut mErr ph = do
                 AgentTimedOut
                   { limit = fromMaybe 0 (req ^. #timeout),
                     stdout = capturedOut,
-                    stderr = capturedErr
+                    stderr = capturedErr,
+                    toolReport = TP.emptyToolReport
                   }
             )
         )
