@@ -493,6 +493,15 @@ mori register
 mori registry concepts shinzui/baikai --bundle capabilities
 ```
 
+Pushing the umbrella `baikai-<version>` tag records the project release in
+Mori: the `release` automation (`automation/release.dhall`) runs
+`./scripts/record-release.sh baikai-<version>`, which attaches the tagged
+`CHANGELOG.md` section `[baikai <version>]` as notes, plus the commit, tag and
+comparison link. Mori keeps recorded notes permanently, so the changelog section
+must hold no secret, private address or customer detail. If the automation did
+not run, run `./scripts/record-release.sh baikai-<version>` yourself. The
+release is already out at that point, and running the command again is safe.
+
 ### 6. Publish to Hackage — one package at a time, in dependency order
 
 Run the whole of this step for one package before starting the next, **in
