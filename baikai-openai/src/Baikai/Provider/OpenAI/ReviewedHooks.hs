@@ -1,3 +1,5 @@
+{-# LANGUAGE LambdaCase #-}
+
 -- | Read and review invocation-local Codex hooks with the native app-server.
 -- A policy-bearing caller should keep the preflighted thread alive until its
 -- turn finishes, so configuration changes cannot swap the verified handlers.
@@ -11,6 +13,11 @@ module Baikai.Provider.OpenAI.ReviewedHooks
     ReviewedCodexThread,
     CodexHookTurn (..),
     runReviewedCodexTurn,
+    legacyTurnResult,
+    reviewedThreadId,
+    readCodexHooks,
+    observeReviewedTurn,
+    runReviewedCodexTurnRecording,
   )
 where
 
@@ -22,6 +29,7 @@ import Baikai.Provider.OpenAI.HookEvidence
     parsePreToolUseCompletion,
     requireReviewedPreToolUseHook,
   )
+import Baikai.ToolPolicy
 import Control.Concurrent.MVar (MVar, newMVar, tryTakeMVar)
 import Control.Exception (Exception, IOException, catch, throwIO, try)
 import Control.Monad (unless, void, when)
@@ -33,7 +41,8 @@ import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BS8
 import Data.ByteString.Lazy qualified as LBS
-import Data.IORef (IORef, atomicModifyIORef', newIORef)
+import Data.Foldable (traverse_)
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List (nub)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -45,6 +54,11 @@ import System.Process qualified as Process
 import System.Timeout (timeout)
 
 data CodexHooks = CodexHooks !Value ![HookDeclaration]
+
+readCodexHooks :: FilePath -> IO (Either Text CodexHooks)
+readCodexHooks path = do
+  bytes <- try @IOException (BS.readFile path)
+  pure (either (const (Left "Cannot read Codex hooks file.")) parseCodexHooks bytes)
 
 data HookDeclaration = HookDeclaration
   { matcher :: !(Maybe Text),
@@ -106,6 +120,9 @@ data CodexHookReview = CodexHookReview
 data Rpc = Rpc !Handle !Handle !(IORef Int)
 
 data ReviewedCodexThread = ReviewedCodexThread !Rpc !Text !(MVar ())
+
+reviewedThreadId :: ReviewedCodexThread -> Text
+reviewedThreadId (ReviewedCodexThread _ identifier _) = identifier
 
 -- | A completed, attributed turn. An empty block list is positive
 -- evidence that this turn reported no blocks. A failed or interrupted
@@ -232,13 +249,38 @@ runReviewedCodexTurn ::
   Maybe Text ->
   Maybe Value ->
   IO (Either Text CodexHookTurn)
-runReviewedCodexTurn (ReviewedCodexThread rpc thread once) prompt effort schema = runHookAction $ do
+runReviewedCodexTurn session prompt effort schema =
+  legacyTurnResult <$> observeReviewedTurn (\record -> runReviewedCodexTurnRecording record session prompt effort schema)
+
+-- | The original return type has room only for hook blocks. Preserve
+-- fail-closed behaviour when a native item was declined.
+legacyTurnResult :: (ToolReport, Either Text CodexHookTurn) -> Either Text CodexHookTurn
+legacyTurnResult (ToolReport (Reported entries) _, Right turn)
+  | identifier : _ <- [i | DeclinedItem _ _ i <- entries] = Left ("Codex declined item " <> identifier <> ".")
+  | otherwise = Right turn
+legacyTurnResult (_, result) = result
+
+-- | The caller places its deadline inside this scope so that process
+-- cleanup and the failure result both precede the final snapshot.
+observeReviewedTurn :: ((ToolRefusal -> IO ()) -> IO (Either e CodexHookTurn)) -> IO (ToolReport, Either e CodexHookTurn)
+observeReviewedTurn action = do
+  seen <- newIORef []
+  result <- action (\entry -> atomicModifyIORef' seen (\xs -> (entry : xs, ())))
+  entries <- reverse <$> readIORef seen
+  let report = case result of
+        Left _ -> ToolReport (Incomplete entries) Unconfirmed
+        Right _ -> ToolReport (Reported entries) ReviewedTurnSuccess
+  pure (report, result)
+
+runReviewedCodexTurnRecording ::
+  (ToolRefusal -> IO ()) -> ReviewedCodexThread -> Text -> Maybe Text -> Maybe Value -> IO (Either Text CodexHookTurn)
+runReviewedCodexTurnRecording record (ReviewedCodexThread rpc thread once) prompt effort schema = runHookAction $ do
   available <- tryTakeMVar once
   unless (available == Just ()) (policyError "This reviewed Codex thread has already started a turn.")
   let input = [object ["type" .= ("text" :: Text), "text" .= prompt, "text_elements" .= ([] :: [Value])]]
       params = object (["threadId" .= thread, "input" .= input, "outputSchema" .= schema] <> ["effort" .= value | Just value <- [effort]])
   (turn, pending) <- beginTurn params
-  collect turn Set.empty [] pending
+  collect turn Set.empty Set.empty [] Set.empty pending
   where
     beginTurn params = do
       received <- timeout 30000000 $ do
@@ -250,53 +292,70 @@ runReviewedCodexTurn (ReviewedCodexThread rpc thread once) prompt effort schema 
                   | observed == requestId,
                     not (KeyMap.member "method" message),
                     Just result <- KeyMap.lookup "result" message -> do
-                      turn <- parseOrFail (withObject "turn/start result" $ \obj -> obj .: "turn" >>= (.: "id")) result
+                      turn <- parseOrFail (withObject "turn/start result" $ \obj -> obj .: "turn" >>= (.: "id") >>= identifierText) result
                       pure (turn, reverse pending)
                 Nothing -> await (message : pending)
                 _ -> policyError "Codex could not start the reviewed turn."
         await []
       maybe (policyError "Timed out while starting the reviewed Codex turn.") pure received
 
-    collect turn running blocks inbox = do
+    collect turn started running blocks declined inbox = do
       (message, rest) <- case inbox of
         [] -> (,[]) <$> rpcRead rpc
         first : remaining -> pure (first, remaining)
-      event <- parseOrFail parseTurnEvent (Object message)
+      let next = collect turn started running blocks declined rest
+      event <- parseOrFail (parseTurnEvent thread) (Object message)
       case event of
-        Nothing -> collect turn running blocks rest
+        Nothing -> next
         Just (EventHookStart owner turnId identifier)
           | owner == thread && turnId == turn ->
-              if Set.member identifier running
+              if Set.member identifier started
                 then policyError "Codex reported a duplicate PreToolUse start."
-                else collect turn (Set.insert identifier running) blocks rest
+                else collect turn (Set.insert identifier started) (Set.insert identifier running) blocks declined rest
         Just (EventHookFinish completion)
           | threadId completion == thread && turnId completion == turn -> do
               let identifier = runId completion
               unless (Set.member identifier running) (policyError "Codex reported a PreToolUse completion without its start.")
               let remaining = Set.delete identifier running
               case outcome completion of
-                Completed -> collect turn remaining blocks rest
-                Blocked -> collect turn remaining (completion : blocks) rest
+                Completed -> collect turn started remaining blocks declined rest
+                Blocked -> do
+                  record (BlockedHook thread turn identifier)
+                  collect turn started remaining (completion : blocks) declined rest
                 Failed -> policyError "A Codex PreToolUse hook failed. Inspect the workspace and retry with a working gate."
                 Stopped -> policyError "A Codex PreToolUse hook stopped before it could complete."
         Just (EventTurnEnd owner turnId status items)
           | owner == thread && turnId == turn -> do
+              answers <- traverse (parseOrFail parseAnswer) items
+              traverse_ (record . DeclinedItem thread turn) [identifier | (_, Just identifier) <- answers, Set.notMember identifier declined]
               unless (status == "completed" && Set.null running) $
                 policyError "Codex ended the turn without complete hook evidence."
-              answers <- traverse (parseOrFail parseAnswer) items
-              case reverse [answerText | Just answerText <- answers] of
-                final : _ -> pure (CodexHookTurn final (reverse blocks))
-                [] -> policyError "Codex finished without a final assistant message."
+              case reverse [answerText | (Just answerText, _) <- answers] of
+                final : _ | not (Text.null (Text.strip final)) -> pure (CodexHookTurn final (reverse blocks))
+                _ -> policyError "Codex finished without a final assistant message."
         Just (EventCommandDeclined owner turnId identifier)
-          | owner == thread && turnId == turn ->
-              policyError ("Codex declined command item " <> identifier <> ". Inspect the workspace and policy before retrying.")
-        _ -> collect turn running blocks rest
+          | owner == thread && turnId == turn -> do
+              when (Set.member identifier declined) (policyError "Duplicate declined item.")
+              record (DeclinedItem thread turn identifier)
+              collect turn started running blocks (Set.insert identifier declined) rest
+        _ -> next
 
     parseAnswer = withObject "item" $ \item -> do
       kind <- item .: "type"
-      if kind == ("agentMessage" :: Text)
-        then Just <$> item .: "text"
-        else pure Nothing
+      body <- if kind == ("agentMessage" :: Text) then Just <$> item .: "text" else pure Nothing
+      denied <- declinedItem item
+      pure (body, denied)
+
+declinedItem :: Object -> Parser (Maybe Text)
+declinedItem item = do
+  kind <- item .: "type" :: Parser Text
+  status <- item .:? "status" :: Parser (Maybe Text)
+  if kind `elem` ["commandExecution", "fileChange"] && status == Just "declined"
+    then Just <$> (item .: "id" >>= identifierText)
+    else pure Nothing
+
+identifierText :: Text -> Parser Text
+identifierText t = if Text.null (Text.strip t) then fail "missing native identifier" else pure t
 
 data TurnEvent
   = EventHookStart !Text !Text !Text
@@ -304,32 +363,35 @@ data TurnEvent
   | EventTurnEnd !Text !Text !Text ![Value]
   | EventCommandDeclined !Text !Text !Text
 
-parseTurnEvent :: Value -> Parser (Maybe TurnEvent)
-parseTurnEvent = withObject "app-server event" $ \message -> do
+parseTurnEvent :: Text -> Value -> Parser (Maybe TurnEvent)
+parseTurnEvent thread = withObject "app-server event" $ \message -> do
   when (KeyMap.member "id" message) (fail "unexpected request during reviewed Codex turn")
   method <- message .: "method" :: Parser Text
-  case method of
-    "hook/completed" -> fmap EventHookFinish <$> parsePreToolUseCompletion (Object message)
-    "hook/started" -> do
-      params <- message .: "params"
-      run <- params .: "run"
-      event <- run .: "eventName"
-      if event == ("preToolUse" :: Text)
-        then Just <$> (EventHookStart <$> params .: "threadId" <*> params .: "turnId" <*> run .: "id")
-        else pure Nothing
-    "turn/completed" -> do
-      params <- message .: "params"
-      turn <- params .: "turn"
-      Just <$> (EventTurnEnd <$> params .: "threadId" <*> turn .: "id" <*> turn .: "status" <*> turn .: "items")
-    "item/completed" -> do
-      params <- message .: "params"
-      item <- params .: "item"
-      kind <- item .: "type" :: Parser Text
-      status <- item .:? "status" :: Parser (Maybe Text)
-      if kind `elem` ["commandExecution", "fileChange"] && status == Just "declined"
-        then Just <$> (EventCommandDeclined <$> params .: "threadId" <*> params .: "turnId" <*> item .: "id")
-        else pure Nothing
-    _ -> pure Nothing
+  let unrelated = case KeyMap.lookup "params" message of
+        Just (Object params) | Just (String owner) <- KeyMap.lookup "threadId" params -> not (Text.null (Text.strip owner)) && owner /= thread
+        _ -> False
+  if unrelated
+    then pure Nothing
+    else case method of
+      "hook/completed" -> fmap EventHookFinish <$> parsePreToolUseCompletion (Object message)
+      "hook/started" -> do
+        params <- message .: "params"
+        run <- params .: "run"
+        event <- run .: "eventName"
+        if event == ("preToolUse" :: Text)
+          then Just <$> (EventHookStart <$> (params .: "threadId" >>= identifierText) <*> (params .: "turnId" >>= identifierText) <*> (run .: "id" >>= identifierText))
+          else pure Nothing
+      "turn/completed" -> do
+        params <- message .: "params"
+        turn <- params .: "turn"
+        Just <$> (EventTurnEnd <$> (params .: "threadId" >>= identifierText) <*> (turn .: "id" >>= identifierText) <*> turn .: "status" <*> turn .: "items")
+      "item/completed" -> do
+        params <- message .: "params"
+        item <- params .: "item"
+        declinedItem item >>= \case
+          Just identifier -> Just <$> (EventCommandDeclined <$> (params .: "threadId" >>= identifierText) <*> (params .: "turnId" >>= identifierText) <*> pure identifier)
+          Nothing -> pure Nothing
+      _ -> pure Nothing
 
 parseInventory :: CodexHooks -> Value -> Parser [(Text, CodexHookReview)]
 parseInventory (CodexHooks _ declarations) = withObject "hooks/list result" $ \result -> do
@@ -368,6 +430,8 @@ parseInventory (CodexHooks _ declarations) = withObject "hooks/list result" $ \r
           <*> hook .: "command"
           <*> hook .: "timeoutSec"
           <*> hook .:? "statusMessage"
+      _ <- identifierText (nativeKey review)
+      _ <- identifierText (nativeHash review)
       unless
         ( nativeMatcher review == matcher expected
             && nativeCommand review == command expected
@@ -426,7 +490,7 @@ startThread rpc cwd capability model dirs (CodexHooks hooks _) = do
       mode <- sandboxResult .: "type"
       unless ((policy, mode) == (("never", effective) :: (Text, Text))) $
         fail "Codex did not establish the requested sandbox and unattended approval policy"
-      thread <- obj .: "thread" >>= (.: "id")
+      thread <- obj .: "thread" >>= (.: "id") >>= identifierText
       roots <- sandboxResult .:? "writableRoots"
       pure (thread, maybe [] id roots)
 

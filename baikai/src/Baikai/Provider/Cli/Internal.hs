@@ -220,7 +220,8 @@ data CodexRunReport = CodexRunReport
     reportedModel :: !(Maybe Text),
     -- | The token counts codex reported, normalized into baikai's
     -- disjoint 'Usage' convention.
-    usage :: !(Maybe Usage)
+    usage :: !(Maybe Usage),
+    toolReport :: !ToolReport
   }
   deriving stock (Eq, Show, Generic)
 
@@ -232,7 +233,12 @@ data CodexAccumulator = CodexAccumulator
   { lastMessage :: !(Maybe Text),
     threadId :: !(Maybe Text),
     reportedModel :: !(Maybe Text),
-    usage :: !(Maybe Usage)
+    usage :: !(Maybe Usage),
+    turnId :: !(Maybe Text),
+    reversedRefusals :: ![ToolRefusal],
+    validStream :: !Bool,
+    completedMessage :: !Bool,
+    completedTurn :: !Bool
   }
   deriving stock (Generic)
 
@@ -242,7 +248,12 @@ emptyCodexAccumulator =
     { lastMessage = Nothing,
       threadId = Nothing,
       reportedModel = Nothing,
-      usage = Nothing
+      usage = Nothing,
+      turnId = Nothing,
+      reversedRefusals = [],
+      validStream = True,
+      completedMessage = False,
+      completedTurn = False
     }
 
 -- | Consume a stream of stdout bytes from @codex exec --json@, split on
@@ -279,7 +290,8 @@ parseCodexJsonlStream chunks = do
       { message = fromMaybe "" (acc ^. #lastMessage),
         threadId = acc ^. #threadId,
         reportedModel = acc ^. #reportedModel,
-        usage = acc ^. #usage
+        usage = acc ^. #usage,
+        toolReport = execReport acc
       }
   where
     absorbChunk (acc, pending) chunk = case BS.elemIndex newlineByte chunk of
@@ -288,8 +300,72 @@ parseCodexJsonlStream chunks = do
         let (piece, rest) = BS.splitAt at chunk
             acc' = absorbLine acc (joinPieces (piece : pending))
          in absorbChunk (acc', []) (BS.drop 1 rest)
-    absorbLine acc line = maybe acc (absorbCodexEvent acc) (Aeson.decodeStrict line)
+    absorbLine acc line
+      | BS.all (`elem` [9, 13, 32]) line = acc
+      | otherwise = maybe (acc & #validStream .~ False) (absorbCodexEvent acc) (Aeson.decodeStrict line)
     joinPieces = BS.concat . reverse
+
+execReport :: CodexAccumulator -> ToolReport
+execReport acc = ToolReport coverage status
+  where
+    found = acc ^. #reversedRefusals
+    coverage = if null found then Unavailable else Incomplete (reverse found)
+    status
+      | acc ^. #validStream && acc ^. #completedMessage && acc ^. #completedTurn && null found = CodexExecSuccess
+      | otherwise = Unconfirmed
+
+-- | Keep the permissive answer projection independent of strict stream
+-- validation. Accumulate only IDs, observations and the last answer.
+observeExec :: Value -> CodexAccumulator -> CodexAccumulator
+observeExec v@(Object o) acc =
+  acc
+    & #turnId .~ turn
+    & #reversedRefusals %~ (reverse found <>)
+    & #validStream %~ (&& (valid && not (acc ^. #completedTurn)))
+    & #completedMessage %~ (|| assistant)
+    & #completedTurn .~ (kind == Just "turn.completed")
+  where
+    kind = nonblank "type" o
+    thread = nonblank "thread_id" o <|> (acc ^. #threadId >>= nonEmptyId)
+    nonEmptyId t = if Text.null (Text.strip t) then Nothing else Just t
+    turn = nonblank "turn_id" o <|> (if kind == Just "turn.started" then Nothing else acc ^. #turnId)
+    item = case KeyMap.lookup "item" o of
+      Just (Object obj) -> obj
+      _ -> KeyMap.empty
+    itemKind = nonblank "type" item
+    itemId = nonblank "id" item
+    status = nonblank "status" item
+    assistant = kind == Just "item.completed" && itemKind == Just "agent_message"
+    found =
+      fst (denialField v)
+        <> fst (denialField (Object item))
+        <> [refusal v | kind `elem` [Just "permission_denied", Just "permission.denied", Just "permission_denial"]]
+        <> [ExecDeclinedItem thread turn itemId | status == Just "declined" || kind == Just "item.declined"]
+        <> [refusal (Object item) | itemKind `elem` [Just "permission_denied", Just "permission_denial"]]
+    valid =
+      not (eventFailed o || eventFailed item)
+        && maybe True (const (itemKind /= Nothing)) (KeyMap.lookup "item" o)
+        && maybe True (const (status /= Nothing)) (KeyMap.lookup "status" item)
+        && case kind of
+          Nothing -> False
+          Just "thread.started" -> nonblank "thread_id" o /= Nothing
+          Just "turn.completed" -> acc ^. #completedMessage && validUsage
+          Just "turn.failed" -> False
+          Just "item.failed" -> False
+          Just "turn.error" -> False
+          Just t
+            | "item." `Text.isPrefixOf` t ->
+                itemId /= Nothing
+                  && itemKind /= Nothing
+                  && itemKind /= Just "error"
+                  && (not assistant || maybe False (not . Text.null . Text.strip) (extractAgentMessage v))
+                  && (itemKind `notElem` [Just "command_execution", Just "file_change"] || kind /= Just "item.completed" || status == Just "completed")
+          _ -> True
+    validUsage = case KeyMap.lookup "usage" o of
+      Nothing -> True
+      Just (Object usageObj) -> all (\k -> not (KeyMap.member k usageObj) || natFieldMaybe usageObj k /= Nothing) ["input_tokens", "output_tokens", "cached_input_tokens"]
+      _ -> False
+observeExec _ acc = acc & #validStream .~ False
 
 -- | Fold one decoded codex event into the accumulator.
 --
@@ -301,11 +377,12 @@ parseCodexJsonlStream chunks = do
 -- cumulative counter.
 absorbCodexEvent :: CodexAccumulator -> Value -> CodexAccumulator
 absorbCodexEvent acc v =
-  withTurn
-    ( acc
-        & #lastMessage %~ (extractAgentMessage v <|>)
-        & #threadId %~ (<|> extractThreadId v)
-    )
+  observeExec v $
+    withTurn
+      ( acc
+          & #lastMessage %~ (extractAgentMessage v <|>)
+          & #threadId %~ (<|> extractThreadId v)
+      )
   where
     withTurn a = case codexTurn v of
       Nothing -> a

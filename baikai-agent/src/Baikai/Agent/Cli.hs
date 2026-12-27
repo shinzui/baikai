@@ -99,7 +99,7 @@ import Baikai.Agent.Config
     repositoryScopeViolations,
     resolveAgentJob,
   )
-import Baikai.Agent.Run (missingEnvironment, runAgentCommand, timeoutMicros)
+import Baikai.Agent.Run (missingEnvironment, runAgentCommand)
 import Baikai.Evidence
   ( EvidenceRequest (..),
     EvidenceStrength (..),
@@ -116,15 +116,14 @@ import Baikai.Provider.Claude.Agent
   )
 import Baikai.Provider.OpenAI.Agent
   ( CodexAgentConfig,
+    ReviewedAgentFailure (..),
     codexAgentCommand,
     defaultCodexAgentConfig,
-    runCodexAgentWithHooks,
+    runCodexAgentWithPolicy,
   )
 import Baikai.Provider.OpenAI.HookEvidence (CodexPreToolUse (..))
 import Baikai.Provider.OpenAI.ReviewedHooks
   ( CodexHookTurn (..),
-    CodexHooks,
-    parseCodexHooks,
     reviewCodexHooksInTerminal,
   )
 import Baikai.ToolPolicy qualified as TP
@@ -173,7 +172,6 @@ import System.FilePath
     (</>),
   )
 import System.IO (hClose, openBinaryTempFileWithDefaultPermissions, stdin)
-import System.Timeout (timeout)
 
 -- | Which command was requested.
 data AgentCliCommand
@@ -654,15 +652,6 @@ reviewCodexHooksCommand path = do
     Left err -> failedRun refusedExitCode (err <> "\n")
     Right False -> failedRun refusedExitCode "Codex hook review cancelled.\n"
     Right True -> successfulRun "Codex has reviewed the current hook declarations.\n" ""
-
-readCodexHooksFile :: FilePath -> IO (Either Text (BS.ByteString, CodexHooks))
-readCodexHooksFile path = do
-  bytes <- try @IOException $ do
-    exists <- doesFileExist path
-    if exists then BS.readFile path else ioError (userError "expected a file")
-  pure $ do
-    original <- either (const (Left ("Cannot read Codex hooks file " <> "'" <> Text.replace "'" "'\\''" (Text.pack path) <> "'."))) Right bytes
-    (original,) <$> parseCodexHooks original
 
 -- | Discovery, with explicit paths winning per scope. When both scopes
 -- are explicit nothing is discovered at all, so a fully specified
@@ -1217,37 +1206,34 @@ execute options staged promptBody =
       if not (null missing)
         then pure (refusedRun ("Required environment variables are missing: " <> Text.intercalate ", " missing))
         else do
-          absolute <- makeAbsolute path
-          readCodexHooksFile absolute >>= \case
-            Left err -> pure (reviewedFailure "failed" configExitCode err)
-            Right (_, hooks) -> do
-              let cfg = codexConfigFor (staged ^. #job)
-                  launch = runCodexAgentWithHooks cfg (request & #safety . #policyInput .~ Nothing) hooks
-              result <- maybe (Just <$> launch) (\limit -> timeout limit launch) (timeoutMicros (request ^. #timeout))
-              case result of
-                Nothing -> pure (reviewedFailure "failed" timeoutExitCode "Reviewed Codex run timed out. Inspect the workspace before retrying.")
-                Just (Left err)
-                  | err == "Codex requires review for the current hooks." ->
-                      pure (refusedRun (err <> " In the job workspace, run baikai agent review-codex-hooks " <> "'" <> Text.replace "'" "'\\''" (Text.pack absolute) <> "'."))
-                  | otherwise -> pure (refusedRun err)
-                Just (Right turn) -> do
-                  let answerBytes = Text.encodeUtf8 (answer turn <> "\n")
-                      retained = maybe answerBytes (\limit -> BS.take limit answerBytes) (request ^. #outputLimit)
-                      rendered = Text.decodeUtf8Lenient retained
-                      denied = blockedHooks turn
-                      truncation = if BS.length retained < BS.length answerBytes then "Codex output exceeded the configured limit.\n" else ""
-                      warnings =
-                        staged ^. #warnings
-                          <> Text.concat ["Codex PreToolUse blocked a call (" <> runIdOf blocked <> ").\n" | blocked <- denied]
-                          <> truncation
-                      reviewedJson =
-                        Aeson.object
-                          [ "outcome" Aeson..= ("completed" :: Text),
-                            "exitCode" Aeson..= (0 :: Int),
-                            "stdout" Aeson..= rendered,
-                            "blockedHooks" Aeson..= map hookJson denied
-                          ]
-                  pure (successfulRun (if options ^. #jsonOutput then encodeEnvelope reviewedJson else rendered) warnings)
+          (tools, result) <- runCodexAgentWithPolicy (staged ^. #ceiling) (codexConfigFor (staged ^. #job)) request
+          case result of
+            Left ReviewedTimeout -> pure (reviewedFailure tools "failed" timeoutExitCode "Reviewed Codex run timed out. Inspect the workspace before retrying.")
+            Left (ReviewedConfiguration err) -> pure (reviewedFailure tools "failed" configExitCode err)
+            Left (ReviewedRefusal err)
+              | err == "Codex requires review for the current hooks." -> do
+                  absolute <- makeAbsolute path
+                  pure (reviewedFailure tools "refused" refusedExitCode (err <> " In the job workspace, run baikai agent review-codex-hooks " <> "'" <> Text.replace "'" "'\\''" (Text.pack absolute) <> "'."))
+              | otherwise -> pure (reviewedFailure tools "refused" refusedExitCode err)
+            Right turn -> do
+              let answerBytes = Text.encodeUtf8 (answer turn <> "\n")
+                  retained = maybe answerBytes (\limit -> BS.take limit answerBytes) (request ^. #outputLimit)
+                  rendered = Text.decodeUtf8Lenient retained
+                  denied = blockedHooks turn
+                  truncation = if BS.length retained < BS.length answerBytes then "Codex output exceeded the configured limit.\n" else ""
+                  warnings =
+                    staged ^. #warnings
+                      <> Text.concat ["Codex PreToolUse blocked a call (" <> runIdOf blocked <> ").\n" | blocked <- denied]
+                      <> truncation
+                  reviewedJson =
+                    Aeson.object
+                      [ "outcome" Aeson..= ("completed" :: Text),
+                        "exitCode" Aeson..= (0 :: Int),
+                        "stdout" Aeson..= rendered,
+                        "toolReport" Aeson..= tools,
+                        "blockedHooks" Aeson..= map hookJson denied
+                      ]
+              pure (successfulRun (if options ^. #jsonOutput then encodeEnvelope reviewedJson else rendered) warnings)
     runIdOf = \CodexPreToolUse {runId = identifier} -> identifier
     hookJson event =
       Aeson.object
@@ -1255,8 +1241,8 @@ execute options staged promptBody =
           "turnId" Aeson..= turnId event,
           "runId" Aeson..= runIdOf event
         ]
-    refusedRun message = reviewedFailure "refused" refusedExitCode message
-    reviewedFailure status code message
+    refusedRun message = reviewedFailure TP.emptyToolReport "refused" refusedExitCode message
+    reviewedFailure tools status code message
       | options ^. #jsonOutput =
           AgentCliRun
             { exitCode = code,
@@ -1265,6 +1251,8 @@ execute options staged promptBody =
                   ( Aeson.object
                       [ "outcome" Aeson..= (status :: Text),
                         "exitCode" Aeson..= code,
+                        "toolReport" Aeson..= tools,
+                        "blockedHooks" Aeson..= [Aeson.object ["threadId" Aeson..= t, "turnId" Aeson..= u, "runId" Aeson..= r] | TP.Incomplete xs <- [TP.refusals tools], TP.BlockedHook t u r <- xs],
                         "message" Aeson..= message
                       ]
                   ),

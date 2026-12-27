@@ -14,6 +14,7 @@ import Control.Monad (filterM, unless)
 import Data.Aeson (Object, Value, withObject, withText, (.:))
 import Data.Aeson.Types (Parser)
 import Data.Text (Text)
+import Data.Text qualified as Text
 
 -- | A hook that completed normally can leave the tool decision to Codex.
 -- Failed and stopped hooks require separate handling by a policy consumer.
@@ -80,6 +81,7 @@ parsePreToolUseCompletion = withObject "app-server notification" $ \notification
           thread <- params .: "threadId"
           turn <- params .: "turnId"
           identifier <- run .: "id"
+          unless (all (not . Text.null . Text.strip) [thread, turn, identifier]) (fail "missing preToolUse identifier")
           status <- run .: "status" >>= withText "preToolUse status" parseStatus
           pure (Just (CodexPreToolUse thread turn identifier status))
   where

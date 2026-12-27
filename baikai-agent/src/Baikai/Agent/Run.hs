@@ -48,6 +48,7 @@ import Baikai.Agent
     agentRunResult,
     renderAgentProvider,
     renderAgentRunFailure,
+    timeoutMicros,
   )
 import Baikai.Agent qualified as Agent
 import Baikai.Api (Api (..))
@@ -100,7 +101,7 @@ import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
-import Data.Time.Clock (NominalDiffTime, UTCTime, diffUTCTime, getCurrentTime)
+import Data.Time.Clock (UTCTime, diffUTCTime, getCurrentTime)
 import Streamly.Data.Stream qualified as Stream
 import System.Directory (doesDirectoryExist)
 import System.Environment (lookupEnv)
@@ -514,7 +515,7 @@ observeToolOutput req result = case capturedBytes result of
         )
     AgentCodex -> do
       report <- parseCodexJsonlStream (Stream.fromList [bytes])
-      pure (TP.emptyToolReport, (observedOf (report ^. #threadId), observedOf (report ^. #reportedModel), observedOf (report ^. #usage)))
+      pure (adjust (report ^. #toolReport), (observedOf (report ^. #threadId), observedOf (report ^. #reportedModel), observedOf (report ^. #usage)))
   where
     none = (Unobserved, Unobserved, Unobserved)
     adjust tools
@@ -805,24 +806,6 @@ drain limit tee h = go [] 0 False
 -- @baikai-openai@.
 chunkSize :: Int
 chunkSize = 4096
-
--- | Convert a timeout in seconds to the microseconds
--- 'System.Timeout.timeout' expects.
---
--- Zero and negative durations mean __no timeout__ rather than \"expire
--- immediately\": a configuration file saying @timeout 0@ almost
--- certainly means unset, and immediately killing every run would be a
--- baffling failure. A duration too large to fit an 'Int' likewise means
--- no timeout, because a saturated deadline would be indistinguishable
--- from a much shorter one.
-timeoutMicros :: Maybe NominalDiffTime -> Maybe Int
-timeoutMicros Nothing = Nothing
-timeoutMicros (Just seconds)
-  | seconds <= 0 = Nothing
-  | micros > toInteger (maxBound :: Int) = Nothing
-  | otherwise = Just (fromInteger micros)
-  where
-    micros = ceiling (seconds * 1000000)
 
 -- | Wait for the child, bounded by the timeout when there is one.
 --

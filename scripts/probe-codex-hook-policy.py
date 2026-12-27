@@ -12,6 +12,7 @@ import os
 import pty
 import select
 import shutil
+import shlex
 import sys
 import subprocess
 import tempfile
@@ -266,7 +267,7 @@ def confirm_review(binary, work, hooks, env, reply):
             os.close(master)
 
 
-def exercise_cli(binary, root, model):
+def exercise_cli(binary, root, model, batch_probe):
     model.requests = 0
     model.require_single_thread = True
     work, user_config = root / "workspace", root / "codex"
@@ -305,8 +306,47 @@ stream_max_retries = 0
     def run_job(*extra):
         args = ["agent", "run", "policy", "--config", str(jobs), "--prompt", "Run the fixture.",
                 "--codex-hooks", str(hooks), "--json", *extra]
-        return subprocess.run([binary, *args], cwd=work, env=env, check=False,
+        before = config.read_bytes()
+        result = subprocess.run([binary, *args], cwd=work, env=env, check=False,
                               text=True, capture_output=True, timeout=15)
+        check(config.read_bytes() == before, "ordinary job changed trust")
+        return result
+
+    def batch(mode, cancel=False):
+        before = config.read_bytes()
+        environment = dict(env)
+        if cancel:
+            environment["BAIKAI_PROBE_CANCEL"] = "yes"
+        result = subprocess.run([batch_probe, "batch", mode, work, hooks], cwd=work,
+                                env=environment, check=True, text=True,
+                                capture_output=True, timeout=30)
+        check(config.read_bytes() == before, "batch changed trust")
+        return json.loads(result.stdout)
+
+    def check_batch(mode, blocked):
+        result = batch(mode)
+        if mode == "scoped":
+            check(result.pop("entered"), "reviewed scope was not entered")
+        threads = []
+        for route in (["direct", "stream"] if mode == "stock" else ["scoped"]):
+            row = result[route]
+            check(row["ok"] and row["answer"] == "Finished.", f"{route} lost answer")
+            verify_report(row["toolReport"], row["thread"], blocked)
+            threads.append(row["thread"])
+        return threads
+
+    def verify_report(report, thread, blocked):
+        coverage = report["refusals"]
+        check(report["completion"] == "ReviewedTurnSuccess" and coverage["tag"] == "Reported",
+              "missing checked completion")
+        entries = coverage["contents"]
+        check(len(entries) == int(blocked), "incorrect refusal count")
+        if blocked:
+            entry = entries[0]
+            ids = entry["contents"]
+            check(entry["tag"] == "BlockedHook" and len(ids) == 3 and all(ids)
+                  and ids[0] == thread, "missing native block attribution")
+            return ids
 
     set_hook(GATE)
     blocked = run_job()
@@ -325,6 +365,9 @@ stream_max_retries = 0
         result = run_job()
         check(result.returncode == 0, f"reviewed run failed: {result.stdout} {result.stderr}")
         envelope = json.loads(result.stdout)
+        block = envelope["blockedHooks"][0]
+        ids = [block[k] for k in ("threadId", "turnId", "runId")]
+        check(verify_report(envelope["toolReport"], ids[0], True) == ids, "CLI report mismatch")
         check(envelope["stdout"] == "Finished.\n" and len(envelope["blockedHooks"]) == 1
               and model.requests == requests and not (work / "marker").exists()
               and config.read_bytes() == saved, "reviewed run lost enforcement or evidence")
@@ -333,6 +376,13 @@ stream_max_retries = 0
     check(changed.returncode == 77 and "review-codex-hooks" in changed.stdout
           and model.requests == 4 and config.read_bytes() == saved,
           "changed policy should require review again")
+
+    if batch_probe:
+        stock = batch("stock")
+        scoped = batch("scoped")
+        check(not scoped["entered"] and not scoped["scoped"]["ok"]
+              and not stock["direct"]["ok"] and not stock["stream"]["ok"]
+              and model.requests == 4, "changed declarations reached a batch turn")
 
     set_hook(GATE)
     codex = shutil.which("codex")
@@ -367,6 +417,49 @@ with subprocess.Popen([{codex!r}, *sys.argv[1:]], stdin=sys.stdin,
           and config.read_bytes() == saved and not (work / "marker").exists(),
           "concurrent reviewed runs lost thread attribution")
 
+    if batch_probe:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            runs = [pool.submit(check_batch, mode, True)
+                    for mode in ["stock", "scoped"] * 2]
+            threads = [t for run in runs for t in run.result()]
+        check(len(set(threads)) == 6 and not (work / "marker").exists(),
+              "reviewed batch threads were not isolated")
+
+    # Record just the process we start and its own sleeping descendant.
+    # A time limit must synchronously clean up both before a fresh retry.
+    shim = root / "shim"
+    shim.mkdir()
+    wrapper = shim / "codex"
+    wrapper.write_text("#!/bin/sh\nsleep 30 &\necho $$ $! > \"$HOME/pids\"\nexec "
+                       + shlex.quote(codex) + ' "$@"\n')
+    wrapper.chmod(0o755)
+    for mode in (["cli", "stock", "stream", "scoped"] if batch_probe else ["cli"]):
+        before = model.requests
+        old_path = env["PATH"]
+        env["PATH"] = str(shim) + os.pathsep + old_path
+        model.delay = 3
+        try:
+            if mode == "cli":
+                timed = run_job("--set", "timeout=1s")
+                check(timed.returncode == 75 and json.loads(timed.stdout)["outcome"] == "failed",
+                      "job deadline lost")
+            else:
+                check(batch(mode, cancel=True)["cancelled"], "cancellation swallowed")
+        finally:
+            env["PATH"] = old_path
+            model.delay = 0
+        check(model.requests == before + 1, "cancellation did not interrupt the model call")
+        for pid in (root / "pids").read_text().split():
+            state = subprocess.run(["ps", "-o", "stat=", "-p", pid],
+                                   capture_output=True, text=True, check=False).stdout.strip()
+            check(not state or "Z" in state, f"{mode} leaked a process")
+        if mode == "cli":
+            check(run_job().returncode == 0, "explicit CLI retry failed")
+        else:
+            retry = check_batch("stock" if mode == "stream" else mode, True)
+            check(not set(retry).intersection(threads), "retry reused a thread")
+        check(not (work / "marker").exists(), "retry escaped the gate")
+
     set_hook(":")
     reviewed, preview = confirm_review(binary, work, hooks, env, b"yes")
     check(reviewed == 0, f"control review failed: {preview}")
@@ -374,21 +467,25 @@ with subprocess.Popen([{codex!r}, *sys.argv[1:]], stdin=sys.stdin,
     check(result.returncode == 0 and json.loads(result.stdout)["blockedHooks"] == []
           and (work / "marker").read_text() == "ran",
           f"ordinary command exit was confused with refusal: {result.stdout} {result.stderr}")
-    model.delay = 3
-    try:
-        timed = run_job("--set", "timeout=1s")
-    finally:
-        model.delay = 0
-    check(timed.returncode == 75 and "timed out" in timed.stdout,
-          f"reviewed run did not preserve the job timeout: {timed.stdout} {timed.stderr}")
-    check(json.loads(timed.stdout)["outcome"] == "failed", "timeout was represented as success")
+    verify_report(json.loads(result.stdout)["toolReport"], None, False)
+    if batch_probe:
+        for mode in ("stock", "scoped"):
+            (work / "marker").unlink()
+            check_batch(mode, False)
+            check((work / "marker").read_text() == "ran", "control command did not run")
+        print("Stock direct passed.")
+        print("Stock streaming passed.")
+        print("Scoped batch passed.")
     print("Baikai CLI passed review, repeat, modified hook rejection, incomplete evidence, concurrent attribution, exit-7 control and timeout.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baikai", type=Path, help="also exercise this Baikai executable")
+    parser.add_argument("--batch-probe", type=Path, help="exercise stock and scoped batch providers")
     args = parser.parse_args()
+    if args.batch_probe and not args.baikai:
+        parser.error("--batch-probe requires --baikai for standalone review")
     subprocess.run(["codex", "--version"], check=True)
     with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
         server.requests = 0
@@ -400,7 +497,8 @@ if __name__ == "__main__":
                     asyncio.run(asyncio.wait_for(exercise(Path(directory), server, reviewed), 45))
             if args.baikai:
                 with tempfile.TemporaryDirectory() as directory:
-                    exercise_cli(str(args.baikai.resolve()), Path(directory).resolve(), server)
+                    exercise_cli(str(args.baikai.resolve()), Path(directory).resolve(), server,
+                                 args.batch_probe.resolve() if args.batch_probe else None)
         finally:
             server.shutdown()
             worker.join()

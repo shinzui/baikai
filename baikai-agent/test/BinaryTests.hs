@@ -14,8 +14,11 @@
 -- @cabal install baikai-agent@ would.
 module BinaryTests (binaryTests) where
 
+import Baikai.ToolPolicy
 import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.MVar (MVar, newEmptyMVar, newMVar, putMVar, takeMVar)
+import Data.Aeson qualified as Aeson
+import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BS8
@@ -49,6 +52,7 @@ binaryTests =
     [ reportsTheThreadedRuntimeTest,
       timesOutAHungAgentTest,
       policyFileTest,
+      reviewedFailureTest,
       persistentCodexTest,
       writesUtf8UnderCLocaleTest
     ]
@@ -214,6 +218,44 @@ captureJob jobName executable workspace deadline =
       "  }",
       "}"
     ]
+
+reviewedFailureTest :: TestTree
+reviewedFailureTest = testCase "reviewed block survives timeout and broken stream" $
+  withSystemTempDirectory "reviewed-partial" $ \dir -> do
+    exe <- builtBaikai
+    let work = dir </> "work"
+        config = dir </> "agents.kdl"
+        hooks = dir </> "hooks.json"
+        stub = dir </> "codex"
+        check ending expectedCode = do
+          writeExecutable stub (Text.unlines (frames <> [ending <> " ;;", "esac", "done"]))
+          (code, out, err) <- runBaikai exe ["agent", "run", "demo", "--user-config", config, "--prompt", "test", "--codex-hooks", hooks, "--json"] [] work
+          assertBool (show (code, out, err)) (code == ExitFailure expectedCode)
+          obj <- either assertFailure pure (Aeson.eitherDecodeStrict out)
+          KM.lookup "toolReport" obj @?= Just (Aeson.toJSON (ToolReport (Incomplete [BlockedHook "t" "u" "r"]) Unconfirmed))
+          KM.lookup "blockedHooks" obj @?= Aeson.decodeStrict "[{\"threadId\":\"t\",\"turnId\":\"u\",\"runId\":\"r\"}]"
+    createDirectoryIfMissing True work
+    writeFile hooks "{\"hooks\":{\"PreToolUse\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"gate\"}]}]}}"
+    writeFile config (unlines ["jobs {", " demo {", " provider \"codex\"", " executable \"" <> stub <> "\"", " working-dir \".\"", " timeout \"1s\"", " safety { capability \"read-only\" }", " }", "}"])
+    check "exec sleep 30" 75
+    check "exit 1" 77
+  where
+    frames =
+      [ "#!/bin/sh",
+        "while IFS= read -r line; do",
+        "  printf '%s\\n' \"$line\" >> rpc.jsonl",
+        "  case \"$line\" in",
+        "    *\"\\\"method\\\":\\\"initialize\\\"\"*) echo '{\"id\":1,\"result\":{}}' ;;",
+        "    *\"thread/start\"*)",
+        "      sandbox=readOnly",
+        "      case \"$line\" in *workspace-write*) sandbox=workspaceWrite ;; esac",
+        "      printf '{\"id\":2,\"result\":{\"thread\":{\"id\":\"t\"},\"approvalPolicy\":\"never\",\"sandbox\":{\"type\":\"%s\"}}}\\n' \"$sandbox\" ;;",
+        "    *\"hooks/list\"*) echo '{\"id\":3,\"result\":{\"data\":[{\"warnings\":[],\"errors\":[],\"hooks\":[{\"key\":\"gate\",\"currentHash\":\"digest\",\"source\":\"sessionFlags\",\"eventName\":\"preToolUse\",\"handlerType\":\"command\",\"trustStatus\":\"trusted\",\"enabled\":true,\"async\":false,\"command\":\"gate\",\"timeoutSec\":5}]}]}}' ;;",
+        "    *\"turn/start\"*)",
+        "      echo '{\"method\":\"hook/started\",\"params\":{\"threadId\":\"t\",\"turnId\":\"u\",\"run\":{\"id\":\"r\",\"eventName\":\"preToolUse\"}}}'",
+        "      echo '{\"method\":\"hook/completed\",\"params\":{\"threadId\":\"t\",\"turnId\":\"u\",\"run\":{\"id\":\"r\",\"eventName\":\"preToolUse\",\"status\":\"blocked\"}}}'",
+        "      echo '{\"id\":4,\"result\":{\"turn\":{\"id\":\"u\"}}}'"
+      ]
 
 policyFileTest :: TestTree
 policyFileTest = testCase "invocation files cannot bypass authority or leak into later jobs" $

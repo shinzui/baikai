@@ -1,3 +1,5 @@
+{-# LANGUAGE LambdaCase #-}
+
 -- | Provider that drives the @codex exec --json@ non-interactive CLI
 -- as a subprocess.
 --
@@ -48,6 +50,7 @@ module Baikai.Provider.OpenAI.Cli
     codexCliProvider,
     withReviewedCodexCli,
     completeReviewedCodexCli,
+    completeReviewedCodexCliDetailed,
     register,
   )
 where
@@ -67,10 +70,14 @@ import Baikai.Options (Options)
 import Baikai.Provider.Cli.Internal qualified as Internal
 import Baikai.Provider.Cli.Process.Internal (withOwnedProcess, withOwnedWorker)
 import Baikai.Provider.OpenAI.ReviewedHooks
-  ( CodexHookTurn,
+  ( CodexHookTurn (..),
     CodexHooks,
     ReviewedCodexThread,
-    runReviewedCodexTurn,
+    legacyTurnResult,
+    observeReviewedTurn,
+    readCodexHooks,
+    reviewedThreadId,
+    runReviewedCodexTurnRecording,
     withReviewedCodexHooks,
   )
 import Baikai.Provider.Registry
@@ -168,16 +175,27 @@ withReviewedCodexCli ::
   (ReviewedCodexThread -> IO a) ->
   IO (Either Text a)
 withReviewedCodexCli cfg model dirs hooks use
-  | not (cfg ^. #ephemeral) = pure (Left "A reviewed Codex batch session must be ephemeral.")
-  | otherwise = case cfg ^. #extraArgs of
-      [] -> launch Nothing
-      ["-c", option] | Just skills <- Text.stripPrefix "skills.config=" option -> launch (Just skills)
-      _ -> pure (Left "A reviewed Codex batch session accepts only the skills.config override.")
+  | Just _ <- cfg ^. #policyInput = pure (Left "Choose a single source of Codex hooks.")
+  | otherwise = either (pure . Left) launch (reviewedOptions cfg)
   where
     launch skills = do
       cwd <- maybe getCurrentDirectory pure (cfg ^. #workingDir)
       let selected = Text.strip (model ^. #modelId)
-      withReviewedCodexHooks (cfg ^. #executable) cwd AgentEditWorkspace (if Text.null selected then Nothing else Just selected) dirs skills hooks use
+      withReviewedCodexHooks (cfg ^. #executable) cwd AgentEditWorkspace (if Text.null selected then Nothing else Just selected) (dirs <> cfg ^. #extraDirs) skills hooks use
+
+reviewedOptions :: CodexCliConfig -> Either Text (Maybe Text)
+reviewedOptions cfg
+  | not (cfg ^. #policyPermissions . #allowCodexHooks) = Left "Operator policy forbids Codex hooks."
+  | not (cfg ^. #ephemeral) = Left "A reviewed Codex batch session must be ephemeral."
+  | otherwise = case cfg ^. #extraArgs of
+      [] -> Right Nothing
+      ["-c", option] | Just skills <- Text.stripPrefix "skills.config=" option -> Right (Just skills)
+      _ -> Left "A reviewed Codex batch session accepts only the skills.config override."
+
+strictReviewed :: Options -> Either Text ()
+strictReviewed opts = case Build.strictnessOf opts of
+  Ev.EvidenceRequired _ -> Left "Reviewed Codex turns cannot provide strict model-call evidence."
+  Ev.EvidenceBestEffort -> Right ()
 
 -- | Complete a request in a reviewed session and preserve native denial
 -- evidence alongside the final answer. The caller decides how a reported
@@ -187,9 +205,15 @@ completeReviewedCodexCli ::
   Context ->
   Options ->
   IO (Either Text CodexHookTurn)
-completeReviewedCodexCli session ctx opts = do
+completeReviewedCodexCli session ctx opts = legacyTurnResult <$> completeReviewedCodexCliDetailed session ctx opts
+
+-- | Preserve refusals observed before a protocol failure.
+completeReviewedCodexCliDetailed :: ReviewedCodexThread -> Context -> Options -> IO (TP.ToolReport, Either Text CodexHookTurn)
+completeReviewedCodexCliDetailed session ctx opts = do
   either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx >> Context.refuseAsyncToolHistory ctx)
-  runReviewedCodexTurn session (codexCliPrompt ctx) (renderThinkingLevel <$> opts ^. #thinking) (requestedSchema opts)
+  case strictReviewed opts of
+    Left err -> pure (TP.emptyToolReport, Left err)
+    Right () -> observeReviewedTurn $ \record -> runReviewedCodexTurnRecording record session (codexCliPrompt ctx) (renderThinkingLevel <$> opts ^. #thinking) (requestedSchema opts)
 
 modelArgs :: Model -> [String]
 modelArgs m = case Text.strip (m ^. #modelId) of
@@ -317,11 +341,47 @@ compactJson = Text.unpack . Internal.decodeUtf8Lenient . LBS.toStrict . Aeson.en
 runCodexCli :: CodexCliConfig -> Model -> Context -> Options -> IO Resp.Response
 runCodexCli cfg m ctx opts = do
   either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx >> Context.refuseAsyncToolHistory ctx)
-  case codexCliCommandWith cfg (compactJson <$> requestedSchema opts) m ctx opts of
-    Left err -> do
-      now <- getCurrentTime
-      pure (Resp.errorResponse m now 0 (invalidRequest (Agent.renderAgentRenderError err)))
-    Right (exe, args) -> launchExec cfg m ctx opts exe args
+  case cfg ^. #policyInput of
+    Just TP.CodexHooksFile {} -> runReviewedBatch cfg m ctx opts
+    _ -> case codexCliCommandWith cfg (compactJson <$> requestedSchema opts) m ctx opts of
+      Left err -> preflightFailure m (Agent.renderAgentRenderError err)
+      Right (exe, args) -> launchExec cfg m ctx opts exe args
+
+preflightFailure :: Model -> Text -> IO Resp.Response
+preflightFailure m why = do
+  now <- getCurrentTime
+  pure (Resp.errorResponse m now 0 (invalidRequest why))
+
+runReviewedBatch :: CodexCliConfig -> Model -> Context -> Options -> IO Resp.Response
+runReviewedBatch cfg m ctx opts = case reviewedOptions cfg >> strictReviewed opts of
+  Left why -> preflightFailure m why
+  Right () -> do
+    input <- Agent.resolvePolicyInput Agent.AgentCodex (cfg ^. #policyPermissions) (cfg ^. #policyInput)
+    case input of
+      Left err -> preflightFailure m (Agent.renderAgentRenderError err)
+      Right (Just (TP.CodexHooksFile path)) ->
+        readCodexHooks path >>= \case
+          Left why -> preflightFailure m why
+          Right hooks -> do
+            start <- getCurrentTime
+            result <- withReviewedCodexCli (cfg & #policyInput .~ Nothing) m [] hooks $ \session -> do
+              (tools, turn) <- completeReviewedCodexCliDetailed session ctx opts
+              end <- getCurrentTime
+              let elapsed = millisBetween start end
+                  response = case turn of
+                    Left why -> Resp.errorResponse m end elapsed (providerError why)
+                    Right completed ->
+                      Resp.emptyResponse
+                        & #message . #content .~ Vector.singleton (AssistantText (TextContent (answer completed)))
+                        & #message . #timestamp .~ Just end
+                        & #message . #stopReason .~ Stop
+                        & #latencyMs .~ elapsed
+                        & #model .~ m
+                        & #provider .~ (m ^. #provider)
+                        & #api .~ OpenAICompletionsCli
+              pure response {Resp.responseId = Just (reviewedThreadId session), Resp.toolReport = tools}
+            either (preflightFailure m) pure result
+      _ -> preflightFailure m "Expected a Codex hooks file."
 
 launchExec :: CodexCliConfig -> Model -> Context -> Options -> FilePath -> [String] -> IO Resp.Response
 launchExec cfg m ctx opts exe args = do
@@ -413,7 +473,7 @@ consume start mkEv schemaSent m _ mOut mErr ph = do
           -- complete response exists to commit to.
           ev <- mkEv (Just report) end Ev.CallFailed (Just err)
           let resp = Resp.errorResponse m end (millisBetween start end) err
-          pure resp {Resp.evidence = ev, Resp.responseId = report ^. #threadId}
+          pure resp {Resp.evidence = ev, Resp.toolReport = (report ^. #toolReport) {TP.completion = TP.Unconfirmed}, Resp.responseId = report ^. #threadId}
         ExitSuccess -> do
           ev <- mkEv (Just report) end Ev.CallSucceeded Nothing
           pure
@@ -435,7 +495,7 @@ consume start mkEv schemaSent m _ mOut mErr ph = do
                 Resp.latencyMs = millisBetween start end,
                 Resp.errorInfo = Nothing,
                 Resp.evidence = ev,
-                Resp.toolReport = TP.emptyToolReport
+                Resp.toolReport = report ^. #toolReport
               }
   where
     errorNow err = do

@@ -63,6 +63,7 @@ module Baikai.Agent
         envRequires
       ),
     agentRunRequest,
+    timeoutMicros,
 
     -- * The operator policy ceiling
     AgentCeiling
@@ -961,3 +962,21 @@ renderAgentRunFailure (EvidenceRefused reasons) =
   "refused before starting, because this run cannot produce the evidence it \
   \required: "
     <> Text.intercalate "; " reasons
+
+-- | Convert a timeout in seconds to the microseconds
+-- 'System.Timeout.timeout' expects.
+--
+-- Zero and negative durations mean __no timeout__ rather than \"expire
+-- immediately\": a configuration file saying @timeout 0@ almost
+-- certainly means unset, and immediately killing every run would be a
+-- baffling failure. A duration too large to fit an 'Int' likewise means
+-- no timeout, because a saturated deadline would be indistinguishable
+-- from a much shorter one.
+timeoutMicros :: Maybe NominalDiffTime -> Maybe Int
+timeoutMicros Nothing = Nothing
+timeoutMicros (Just seconds)
+  | seconds <= 0 = Nothing
+  | micros > toInteger (maxBound :: Int) = Nothing
+  | otherwise = Just (fromInteger micros)
+  where
+    micros = ceiling (seconds * 1000000)

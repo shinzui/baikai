@@ -195,3 +195,23 @@ test-suite typesafe-live
     lens,
     text,
     vector,
+
+executable tool-policy-probe
+  import: common-options
+  hs-source-dirs: tool-policy
+  main-is: Main.hs
+  ghc-options: -threaded
+  build-depends:
+    aeson,
+    baikai,
+    baikai-claude,
+    baikai-openai,
+    base >=4.20 && <5,
+    bytestring,
+    directory,
+    filepath,
+    generic-lens,
+    lens ^>=5.3,
+    streamly-core ^>=0.3,
+    temporary,
+    text ^>=2.1,

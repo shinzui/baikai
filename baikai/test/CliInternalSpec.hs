@@ -81,7 +81,18 @@ codexParserTests :: TestTree
 codexParserTests =
   testGroup
     "codex exec --json event stream"
-    [ testCase "two complete JSON answers return only the final object" $ do
+    [ testCase "declines preserve only the available exec IDs and disqualify migrations" $ do
+        recorded <- BS8.lines <$> BS.readFile "test/fixtures/codex-events.jsonl"
+        clean <- parseCodex [BS8.unlines recorded]
+        clean ^. #toolReport @?= ToolReport Unavailable CodexExecSuccess
+        let check prefix idField thread itemId = do
+              let declined = "{\"type\":\"item.completed\",\"item\":{" <> idField <> "\"type\":\"command_execution\",\"status\":\"declined\"}}"
+              r <- parseCodex [BS8.unlines (prefix <> [declined] <> drop 2 recorded)]
+              r ^. #message @?= "ok"
+              r ^. #toolReport @?= ToolReport (Incomplete [ExecDeclinedItem thread Nothing itemId]) Unconfirmed
+        check (take 2 recorded) "\"id\":\"denied\"," (clean ^. #threadId) (Just "denied")
+        check [] "" Nothing Nothing,
+      testCase "two complete JSON answers return only the final object" $ do
         let answer why = Aeson.object ["why" Aeson..= (why :: Text.Text), "what" Aeson..= ("X" :: Text.Text), "blocking" Aeson..= ("B" :: Text.Text), "status" Aeson..= ("S" :: Text.Text)]
             encoded = Text.decodeUtf8 . LBS.toStrict . Aeson.encode
         report <- parseCodex [codexMessage "item.completed" (encoded (answer "Intermediate")), codexMessage "item.completed" (encoded (answer "Final"))]

@@ -88,6 +88,10 @@ evidenceTests =
             Right r -> do
               capturedBytes (r ^. #stderr) @?= Just "private-sentinel\n"
               r ^. #toolReport @?= ToolReport (Reported [RefusedTool Nothing Nothing]) Unconfirmed,
+      testCase "plain exec JSON keeps declines without IDs through truncation" $
+        withFake "#!/bin/sh\nprintf '%s\\n' '" "{\"type\":\"item.completed\",\"item\":{\"status\":\"declined\",\"type\":\"file_change\"}}" "'\necho garbage\n" $ \dir exe -> do
+          o <- runWith Nothing dir exe [] ((#provider .~ AgentCodex) . (#outputFormat .~ JsonFormat) . (#outputLimit .~ Just 77))
+          fmap (^. #toolReport) (o ^. #outcome) @?= Right (ToolReport (Incomplete [ExecDeclinedItem Nothing Nothing Nothing]) Unconfirmed),
       reportedRunTest,
       silentToolTest,
       nonZeroExitTest,

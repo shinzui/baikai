@@ -9,7 +9,7 @@
 -- no terminal and no human, whose deliverable is the changed working
 -- tree.
 --
--- Every function here is pure: nothing is spawned, and the prompt is
+-- The ordinary command builder is pure. The prompt is
 -- carried as data rather than as an argument. A policy @codex exec@
 -- cannot express is refused with an 'AgentRenderError' before a process
 -- would ever be created — notably a tool allow-list, for which Codex
@@ -20,6 +20,8 @@ module Baikai.Provider.OpenAI.Agent
     codexAgentCommand,
     codexAgentThinking,
     runCodexAgentWithHooks,
+    ReviewedAgentFailure (..),
+    runCodexAgentWithPolicy,
   )
 where
 
@@ -33,6 +35,7 @@ import Baikai.Agent
     AgentRunRequest,
     checkPlainCodex,
   )
+import Baikai.Agent qualified as Agent
 import Baikai.Evidence
   ( ThinkingAdjustment (..),
     ThinkingMode (..),
@@ -43,12 +46,18 @@ import Baikai.Prelude
 import Baikai.Provider.OpenAI.ReviewedHooks
   ( CodexHookTurn,
     CodexHooks,
-    runReviewedCodexTurn,
+    legacyTurnResult,
+    observeReviewedTurn,
+    readCodexHooks,
+    runReviewedCodexTurnRecording,
     withReviewedCodexHooks,
   )
 import Baikai.ThinkingLevel (ThinkingLevel, renderThinkingLevel)
+import Baikai.ToolPolicy
+import Data.Bifunctor (first)
 import Data.Generics.Labels ()
 import Data.Text qualified as Text
+import System.Timeout qualified as Timeout
 
 -- | Configuration for the unattended @codex@ process.
 data CodexAgentConfig = CodexAgentConfig
@@ -130,15 +139,47 @@ codexAgentCommand cfg req
 -- answer and native hook evidence.
 runCodexAgentWithHooks :: CodexAgentConfig -> AgentRunRequest -> CodexHooks -> IO (Either Text CodexHookTurn)
 runCodexAgentWithHooks cfg req hooks
-  | req ^. #provider /= AgentCodex = pure (Left "Reviewed Codex hooks require a Codex request.")
-  | not (null (req ^. #safety . #allowedTools)) = pure (Left "Codex does not support a tool allow-list.")
-  | not (null (cfg ^. #extraArgs <> req ^. #safety . #providerArgs)) = pure (Left "A reviewed Codex run does not accept raw exec flags.")
-  | not (cfg ^. #ephemeral) = pure (Left "A reviewed Codex run must be ephemeral.")
-  | otherwise = do
-      result <-
-        withReviewedCodexHooks (cfg ^. #executable) (req ^. #workingDir) (req ^. #safety . #capability) (req ^. #modelId) (req ^. #extraDirs) Nothing hooks $ \session ->
-          runReviewedCodexTurn session (req ^. #prompt) (renderThinkingLevel <$> req ^. #effort) Nothing
-      pure (result >>= id)
+  | Just _ <- req ^. #safety . #policyInput = pure (Left "Choose a single source of Codex hooks.")
+  | otherwise = legacyTurnResult <$> observeReviewedTurn (\record -> checkedTurn record cfg req hooks)
+
+data ReviewedAgentFailure = ReviewedTimeout | ReviewedConfiguration Text | ReviewedRefusal Text
+  deriving stock (Eq, Show)
+
+-- | The deadline covers process startup, inventory and the turn. A distinct
+-- outer observation scope keeps validated blocks even after cancellation.
+runCodexAgentWithPolicy :: Agent.AgentCeiling -> CodexAgentConfig -> AgentRunRequest -> IO (ToolReport, Either ReviewedAgentFailure CodexHookTurn)
+runCodexAgentWithPolicy limit cfg req = observeReviewedTurn $ \record -> do
+  let run = case Agent.ceilingViolations limit req of
+        violations@(_ : _) -> pure (Left (ReviewedRefusal (Agent.renderAgentRenderError (CeilingRejected violations))))
+        [] | Left why <- validateReviewed cfg req -> pure (Left (ReviewedRefusal why))
+        [] -> do
+          selected <- Agent.resolvePolicyInput AgentCodex (limit ^. #policyPermissions) (req ^. #safety . #policyInput)
+          case selected of
+            Right (Just (CodexHooksFile path)) ->
+              readCodexHooks path >>= \case
+                Left err -> pure (Left (ReviewedConfiguration err))
+                Right hooks -> first ReviewedRefusal <$> checkedTurn record cfg req hooks
+            Left err -> pure (Left (ReviewedConfiguration (Agent.renderAgentRenderError err)))
+            _ -> pure (Left (ReviewedConfiguration "Expected a Codex hooks file."))
+  case Agent.timeoutMicros (req ^. #timeout) of
+    Nothing -> run
+    Just micros -> maybe (Left ReviewedTimeout) id <$> Timeout.timeout micros run
+
+validateReviewed :: CodexAgentConfig -> AgentRunRequest -> Either Text ()
+validateReviewed cfg req
+  | req ^. #provider /= AgentCodex = Left "Reviewed Codex hooks require a Codex request."
+  | not (null (req ^. #safety . #allowedTools)) = Left "Codex does not support a tool allow-list."
+  | not (null (cfg ^. #extraArgs <> req ^. #safety . #providerArgs)) = Left "A reviewed Codex run does not accept raw exec flags."
+  | not (cfg ^. #ephemeral) = Left "A reviewed Codex run must be ephemeral."
+  | otherwise = Right ()
+
+checkedTurn :: (ToolRefusal -> IO ()) -> CodexAgentConfig -> AgentRunRequest -> CodexHooks -> IO (Either Text CodexHookTurn)
+checkedTurn record cfg req hooks = case validateReviewed cfg req of
+  Left err -> pure (Left err)
+  Right () -> do
+    result <- withReviewedCodexHooks (cfg ^. #executable) (req ^. #workingDir) (req ^. #safety . #capability) (req ^. #modelId) (req ^. #extraDirs) Nothing hooks $ \session ->
+      runReviewedCodexTurnRecording record session (req ^. #prompt) (renderThinkingLevel <$> req ^. #effort) Nothing
+    pure (result >>= id)
 
 -- | What the request's reasoning effort became on the @codex exec@
 -- command line.

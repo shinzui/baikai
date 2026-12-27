@@ -48,7 +48,7 @@ The goal is to finish [IR-14](../improvement-requests/carry-caller-supplied-tool
 
 - [x] Milestone 1 (2026-12-26). Verified Claude denials, partial capture recovery, usage, optional evidence, stream replay and old JSON with GHC 9.12.4. The four offline suites passed (895 core, 563 Claude, 379 OpenAI, 120 agent). The baseline loopback probe passed on Codex 0.180.0.
 - [x] Milestone 2 (2026-12-26). Verified typed, ceiling-checked invocation inputs and checked builders. Offline core and adapter suites passed. Agent tests passed after correcting the operator fixture location and rerunning the launch-marker and redaction cases. Exact grants, separate paths and exit-7 diagnostics are covered.
-- [ ] Milestone 3. The unattended CLI, stock batch provider and scoped batch API pass native review, denial, isolation, cancellation and retry checks. A timed-out job retains observed blocks. Plain Codex reports declines even without a turn ID.
+- [x] Milestone 3 (2026-12-26). All four offline suites passed (896 core, 565 Claude, 380 OpenAI, 125 agent). Codex 0.180.0 passed the loopback probe on CLI, stock direct, streaming and scoped paths, including trust bytes, changed declarations, concurrent attribution, process cleanup and fresh retries. Binary replay retained a block on exits 75 and 77. Plain declines retained partial IDs.
 - [ ] Milestone 4. A consumer using only public Baikai interfaces can enforce both batch and migration rules. User guides, compatibility notes and IR-14 evidence match the tested behavior.
 
 
