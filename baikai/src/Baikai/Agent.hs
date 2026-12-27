@@ -29,7 +29,12 @@ module Baikai.Agent
     parseAgentCapability,
 
     -- * Requested safety policy
-    AgentSafety (capability, allowedTools, providerArgs),
+    AgentSafety (capability, allowedTools, providerArgs, policyInput),
+    checkPolicyInput,
+    checkAbsolutePolicy,
+    resolvePolicyInput,
+    checkRawArgs,
+    checkPlainCodex,
     agentSafety,
 
     -- * Output discipline
@@ -63,6 +68,7 @@ module Baikai.Agent
     AgentCeiling
       ( maxCapability,
         allowProviderArgs,
+        policyPermissions,
         allowedProviders,
         allowedTools,
         maxTimeout,
@@ -98,11 +104,15 @@ where
 import Baikai.Evidence (ModelCallEvidence)
 import Baikai.Prelude
 import Baikai.ThinkingLevel (ThinkingLevel, renderThinkingLevel)
-import Baikai.ToolPolicy (ToolReport, emptyToolReport)
+import Baikai.ToolPolicy (AgentPolicyInput (..), PolicyPermissions (..), ToolReport, defaultPolicyPermissions, emptyToolReport)
 import Data.ByteString (ByteString)
 import Data.Text qualified as Text
 import Data.Time.Clock (NominalDiffTime)
+import System.Directory (doesFileExist, makeAbsolute)
 import System.Exit (ExitCode)
+import System.FilePath (isAbsolute)
+import System.IO (IOMode (ReadMode), withBinaryFile)
+import System.IO.Error (tryIOError)
 
 -- | Local coding-agent tools Baikai can describe without depending on
 -- a vendor package. The names match 'Baikai.Interactive.InteractiveProvider'
@@ -181,7 +191,8 @@ data AgentSafety = AgentSafety
     -- inspects these strings for dangerous flags, and nothing should:
     -- flag spellings change, and a denylist that misses one provides
     -- false confidence rather than a security boundary.
-    providerArgs :: ![Text]
+    providerArgs :: ![Text],
+    policyInput :: !(Maybe AgentPolicyInput)
   }
   deriving stock (Eq, Show, Generic)
 
@@ -192,7 +203,8 @@ agentSafety cap =
   AgentSafety
     { capability = cap,
       allowedTools = [],
-      providerArgs = []
+      providerArgs = [],
+      policyInput = Nothing
     }
 
 -- | What Baikai does with the child process's output streams.
@@ -364,6 +376,7 @@ data AgentCeiling = AgentCeiling
     -- channel is privileged, so it is permitted or refused as a unit
     -- rather than filtered.
     allowProviderArgs :: !Bool,
+    policyPermissions :: !PolicyPermissions,
     -- | The providers jobs may select. An empty list permits __no__
     -- provider; it does not mean \"all providers\".
     allowedProviders :: ![AgentProvider],
@@ -399,6 +412,7 @@ defaultAgentCeiling =
   AgentCeiling
     { maxCapability = AgentEditWorkspace,
       allowProviderArgs = False,
+      policyPermissions = defaultPolicyPermissions,
       allowedProviders = [AgentClaude, AgentCodex],
       allowedTools = [],
       maxTimeout = Nothing,
@@ -491,11 +505,13 @@ data CeilingViolation
     -- resolving symbolic links, then the repository root it must lie
     -- inside.
     WorkingDirOutsideRepository !FilePath !FilePath
+  | PolicyInputRejected !AgentProvider !Text
   deriving stock (Eq, Show, Generic)
 
 -- | One line of plain English naming what was asked for and what is
 -- permitted.
 renderCeilingViolation :: CeilingViolation -> Text
+renderCeilingViolation (PolicyInputRejected p why) = renderAgentProvider p <> " " <> why
 renderCeilingViolation (CapabilityExceeded requested permitted) =
   "requested capability "
     <> renderAgentCapability requested
@@ -600,7 +616,10 @@ applyAgentCeiling limit request
 ceilingViolations :: AgentCeiling -> AgentRunRequest -> [CeilingViolation]
 ceilingViolations limit request =
   concat
-    [ [ ProviderForbidden requestedProvider permittedProviders
+    [ [ PolicyInputRejected requestedProvider why
+      | Left (SafetyNotExpressible _ why) <- [checkPolicyInput requestedProvider (limit ^. #policyPermissions) (request ^. #safety . #policyInput)]
+      ],
+      [ ProviderForbidden requestedProvider permittedProviders
       | requestedProvider `notElem` permittedProviders
       ],
       [ CapabilityExceeded requestedCapability permittedCapability
@@ -685,6 +704,70 @@ data AgentCommand = AgentCommand
     promptText :: !Text
   }
   deriving stock (Eq, Show, Generic)
+
+-- | Pure authority check. The provider mismatch takes precedence over
+-- permission and file checks. Diagnostics never carry the supplied path.
+checkPolicyInput :: AgentProvider -> PolicyPermissions -> Maybe AgentPolicyInput -> Either AgentRenderError ()
+checkPolicyInput _ _ Nothing = Right ()
+checkPolicyInput p permissions (Just input) =
+  case input of
+    ClaudeSettingsFile _ -> check AgentClaude "Claude settings" (allowClaudeSettings permissions)
+    CodexHooksFile _ -> check AgentCodex "Codex hooks" (allowCodexHooks permissions)
+  where
+    check expected kind allowed
+      | p /= expected = Left (SafetyNotExpressible p ("cannot use " <> kind <> " with this provider"))
+      | not allowed = Left (SafetyNotExpressible p ("operator policy forbids " <> kind))
+      | otherwise = Right ()
+
+checkAbsolutePolicy :: AgentProvider -> FilePath -> Either AgentRenderError ()
+checkAbsolutePolicy p path
+  | isAbsolute path && not (any (== '\0') path) = Right ()
+  | otherwise = Left (SafetyNotExpressible p "policy input requires an absolute file path")
+
+-- | Resolve relative to the invoking process, preserving symlinks and the
+-- named parent. Check raw options before calling this helper.
+resolvePolicyInput :: AgentProvider -> PolicyPermissions -> Maybe AgentPolicyInput -> IO (Either AgentRenderError (Maybe AgentPolicyInput))
+resolvePolicyInput p permissions selected = case checkPolicyInput p permissions selected of
+  Left err -> pure (Left err)
+  Right () -> case selected of
+    Nothing -> pure (Right Nothing)
+    Just (ClaudeSettingsFile path) -> resolve "Claude settings" ClaudeSettingsFile path
+    Just (CodexHooksFile path) -> resolve "Codex hooks" CodexHooksFile path
+  where
+    resolve name wrap path
+      | Text.null stripped || '\0' `elem` path || Text.take 1 stripped `elem` ["{", "["] = pure invalid
+      | otherwise = do
+          result <- tryIOError $ do
+            absolute <- makeAbsolute path
+            exists <- doesFileExist absolute
+            if exists then withBinaryFile absolute ReadMode (const (pure (Just (wrap absolute)))) else pure Nothing
+          pure $ case result of
+            Right (Just file) -> Right (Just file)
+            _ -> invalid
+      where
+        stripped = Text.strip (Text.pack path)
+        invalid = Left (SafetyNotExpressible p (name <> " requires a readable file"))
+
+-- | Inspect only caller-supplied options, never generated argument values.
+checkRawArgs :: AgentProvider -> Bool -> Bool -> [Text] -> Either AgentRenderError ()
+checkRawArgs p ownsFormat ownsGrants args = case filter reserved (map (Text.takeWhile (/= '=')) args) of
+  flag : _ -> Left (SafetyNotExpressible p ("reserved option " <> flag))
+  [] -> Right ()
+  where
+    reserved flag = case p of
+      AgentClaude ->
+        flag == "--settings"
+          || (ownsFormat && flag == "--output-format")
+          || (ownsGrants && flag `elem` ["--allowedTools", "--allowed-tools"])
+      AgentCodex -> flag == "--dangerously-bypass-hook-trust" || (ownsFormat && flag `elem` ["--json", "--experimental-json"])
+
+checkPlainCodex :: Maybe AgentPolicyInput -> [Text] -> Either AgentRenderError ()
+checkPlainCodex selected args = do
+  checkPolicyInput AgentCodex defaultPolicyPermissions selected
+  checkRawArgs AgentCodex True False args
+  case selected of
+    Nothing -> Right ()
+    Just _ -> Left (SafetyNotExpressible AgentCodex "Codex hooks require reviewed dispatch")
 
 -- | The process-level outcome of a finished unattended run. Read it
 -- with @generic-lens@ labels, for example @result ^. #exitCode@.

@@ -65,6 +65,25 @@ tests =
                   )
                   [direct, streamed]
           mapM_ check [emptyOptions, baseOptions],
+      testCase "settings, separate grants, dash prompt and fixed failure diagnostics" $
+        withSystemTempDirectory "claude-policy" $ \dir -> do
+          let path = dir </> "private settings.json"
+              argvPath = dir </> "argv"
+          writeFile path "private-sentinel"
+          exe <- Fixture.writeExecutable dir "vendor" (fakeClaude argvPath (Just denialResult) <> "echo private-sentinel >&2\nexit 7\n")
+          let config =
+                ClaudeCli.defaultClaudeCliConfig
+                  & #executable .~ exe
+                  & #policyPermissions . #allowClaudeSettings .~ True
+                  & #policyInput .~ Just (ClaudeSettingsFile path)
+                  & #allowedTools .~ ["Read", "Bash(echo a,b)"]
+          reg <- newProviderRegistryFrom [ClaudeCli.claudeCliProvider config]
+          r <- completeRequestWith reg testModel (contextOf [user "--settings=prompt"]) baseOptions
+          args <- lines <$> readFile argvPath
+          dropWhile (/= "--settings") args @?= ["--settings", path, "--allowedTools", "Read", "Bash(echo a,b)", "--", "--settings=prompt"]
+          (responseError r >>= (^. #exitCode)) @?= Just 7
+          r ^. #toolReport @?= ToolReport (Reported [RefusedTool (Just "Bash") (Just (Command "echo a,b"))]) Unconfirmed
+          assertBool "private diagnostics stay out of response and evidence" (not (Text.isInfixOf "private-sentinel" (Text.pack (show r)))),
       successEvidenceTest,
       silentToolTest,
       minimalCollapseTest,

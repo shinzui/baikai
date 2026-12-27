@@ -45,7 +45,7 @@ tests =
           _ -> assertFailure (show es),
       testCase "CLI request carries JSON and refuses data history before spawning" $ do
         let cfg = Cli.defaultClaudeCliConfig & #executable .~ "/nonexistent-baikai-data-test"
-            (_, args) = Cli.claudeCliCommand cfg modelFixture (contextOf [userData dataFixture]) emptyOptions
+        (_, args) <- either (assertFailure . show) pure $ Cli.claudeCliCommand cfg modelFixture (contextOf [userData dataFixture]) emptyOptions
         assertBool "canonical JSON reaches argument vector" (any (T.isInfixOf (canonicalDataText dataFixture) . T.pack) args)
         result <- try ((Cli.claudeCliProvider cfg ^. #complete) modelFixture history emptyOptions) :: IO (Either BaikaiError Response)
         case result of

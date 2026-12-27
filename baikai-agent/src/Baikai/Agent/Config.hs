@@ -848,6 +848,12 @@ agentCeilingConfig =
           (defaultAgentCeiling ^. #allowProviderArgs)
       )
     <*> withDefault
+      (publicShowSetting (validKey "policy.allow-claude-settings") "Permit caller-supplied Claude settings files" boolDecoder)
+      (constantDefault (RuleName "default-allow-claude-settings") "no operator policy configured" (defaultAgentCeiling ^. #policyPermissions . #allowClaudeSettings))
+    <*> withDefault
+      (publicShowSetting (validKey "policy.allow-codex-hooks") "Permit reviewed Codex hooks" boolDecoder)
+      (constantDefault (RuleName "default-allow-codex-hooks") "no operator policy configured" (defaultAgentCeiling ^. #policyPermissions . #allowCodexHooks))
+    <*> withDefault
       allowedProvidersSetting
       ( constantDefault
           (RuleName "default-allowed-providers")
@@ -876,10 +882,12 @@ agentCeilingConfig =
           (defaultAgentCeiling ^. #maxOutputLimit)
       )
   where
-    buildCeiling cap rawArgs providers grants timeoutMax outputMax =
+    buildCeiling cap rawArgs settings hooks providers grants timeoutMax outputMax =
       defaultAgentCeiling
         & #maxCapability .~ cap
         & #allowProviderArgs .~ rawArgs
+        & #policyPermissions . #allowClaudeSettings .~ settings
+        & #policyPermissions . #allowCodexHooks .~ hooks
         & #allowedProviders .~ providers
         & #allowedTools .~ grants
         & #maxTimeout .~ timeoutMax

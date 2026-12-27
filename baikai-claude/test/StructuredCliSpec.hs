@@ -50,9 +50,9 @@ renderingTests =
     [ testCase "JsonObject renders the same vector as no response format" $
         render (emptyOptions & #responseFormat .~ Just JsonObject) @?= render emptyOptions,
       testCase "no response format renders no --json-schema" $
-        assertBool "no schema flag" ("--json-schema" `notElem` snd (render emptyOptions)),
+        assertBool "no schema flag" ("--json-schema" `notElem` either (error . show) snd (render emptyOptions)),
       testCase "JsonSchema renders --json-schema <compact schema> before the extra args" $ do
-        let (_, args) = render schemaOptions
+        (_, args) <- either (assertFailure . show) pure (render schemaOptions)
         case break (== "--json-schema") args of
           (_, "--json-schema" : value : rest) -> do
             Aeson.decode (LBS.fromStrict (Text.encodeUtf8 (Text.pack value))) @?= Just itemsSchema

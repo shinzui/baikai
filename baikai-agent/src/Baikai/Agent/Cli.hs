@@ -34,6 +34,7 @@ module Baikai.Agent.Cli
         evidenceFile,
         runId,
         requiredEvidence,
+        claudeSettings,
         codexHooks
       ),
     agentCliOptions,
@@ -66,6 +67,7 @@ import Baikai.Agent
   ( AgentCapturedOutput (..),
     AgentCeiling,
     AgentCommand,
+    AgentOutputFormat (..),
     AgentOutputMode (..),
     AgentPromptTransport (..),
     AgentProvider (..),
@@ -74,10 +76,12 @@ import Baikai.Agent
     AgentRunRequest,
     AgentRunResult,
     CeilingViolation,
+    checkRawArgs,
     renderAgentCapability,
     renderAgentProvider,
     renderAgentRenderError,
     renderAgentRunFailure,
+    resolvePolicyInput,
   )
 import Baikai.Agent.Config
   ( AgentConfigPaths (..),
@@ -123,6 +127,7 @@ import Baikai.Provider.OpenAI.ReviewedHooks
     parseCodexHooks,
     reviewCodexHooksInTerminal,
   )
+import Baikai.ToolPolicy qualified as TP
 import Control.Applicative ((<|>))
 import Control.Exception (IOException, bracketOnError, displayException, try)
 import Control.Lens ((&), (.~), (^.))
@@ -220,7 +225,8 @@ data AgentCliOptions = AgentCliOptions
     -- produce it.
     requiredEvidence :: !(Maybe EvidenceStrength),
     -- | Invocation-only Codex policy selected by the operator.
-    codexHooks :: !(Maybe FilePath)
+    codexHooks :: !(Maybe FilePath),
+    claudeSettings :: !(Maybe FilePath)
   }
   deriving stock (Generic)
 
@@ -301,7 +307,8 @@ agentCliOptions cliCommand =
       evidenceFile = Nothing,
       runId = Nothing,
       requiredEvidence = Nothing,
-      codexHooks = Nothing
+      codexHooks = Nothing,
+      claudeSettings = Nothing
     }
 
 -- | A run result carrying an exit code and no output on either stream.
@@ -369,6 +376,8 @@ runOptionsParser =
     <*> Options.optional requireEvidenceOption
     <*> Options.optional
       (Options.strOption (Options.long "codex-hooks" <> Options.metavar "FILE" <> Options.help "Use reviewed Codex PreToolUse hooks for this run"))
+    <*> Options.optional
+      (Options.strOption (Options.long "claude-settings" <> Options.metavar "FILE" <> Options.help "Use an operator-permitted Claude settings file for this run"))
   where
     assemble
       jobName
@@ -380,7 +389,8 @@ runOptionsParser =
       evidenceFile
       runId
       requiredEvidence
-      codexHooks =
+      codexHooks
+      claudeSettings =
         AgentCliOptions
           { command = AgentRun jobName promptSource,
             overrides,
@@ -390,6 +400,7 @@ runOptionsParser =
             evidenceFile,
             runId,
             requiredEvidence,
+            claudeSettings,
             codexHooks
           }
 
@@ -412,7 +423,8 @@ showOptionsParser =
           evidenceFile = Nothing,
           runId = Nothing,
           requiredEvidence = Nothing,
-          codexHooks = Nothing
+          codexHooks = Nothing,
+          claudeSettings = Nothing
         }
 
 listOptionsParser :: Parser AgentCliOptions
@@ -432,7 +444,8 @@ listOptionsParser =
           evidenceFile = Nothing,
           runId = Nothing,
           requiredEvidence = Nothing,
-          codexHooks = Nothing
+          codexHooks = Nothing,
+          claudeSettings = Nothing
         }
 
 jobArgument :: Parser Text
@@ -981,6 +994,7 @@ explain options jobName staged =
           .~ ["<redacted>" | _ <- staged ^. #job . #providerArgs]
     rendered = do
       ceilingGuard staged request
+      _ <- renderJobCommand (staged ^. #job) request
       fst <$> renderJobCommand (staged ^. #job) displayRequest
     textSections =
       "job \""
@@ -1069,6 +1083,8 @@ renderCeiling ceiling' =
   Text.unlines
     [ "  max-capability       " <> renderAgentCapability (ceiling' ^. #maxCapability),
       "  allow-provider-args  " <> renderBool (ceiling' ^. #allowProviderArgs),
+      "  allow-claude-settings  " <> renderBool (ceiling' ^. #policyPermissions . #allowClaudeSettings),
+      "  allow-codex-hooks  " <> renderBool (ceiling' ^. #policyPermissions . #allowCodexHooks),
       "  allowed-providers    " <> renderProviders (ceiling' ^. #allowedProviders),
       "  allowed-tools        " <> renderGrants (ceiling' ^. #allowedTools),
       "  max-timeout          " <> renderUnlimited showText (ceiling' ^. #maxTimeout),
@@ -1169,24 +1185,34 @@ execute :: AgentCliOptions -> StagedJob -> Text -> IO AgentCliRun
 execute options staged promptBody =
   case prepared of
     Left refusal -> pure (refusedRun (renderAgentRenderError refusal))
-    Right (request, command, translation) -> case options ^. #codexHooks of
-      Just path
-        | request ^. #provider /= AgentCodex ->
-            pure (refusedRun "--codex-hooks requires a Codex job.")
+    Right req -> case req ^. #safety . #policyInput of
+      Just (TP.CodexHooksFile path)
         | isJust (evidenceRequestFor options) ->
             pure (refusedRun "Reviewed Codex runs provide hook evidence through --json. Omit --evidence-file, --run-id and --require-evidence.")
-        | otherwise -> reviewedRun request command path
-      Nothing -> do
-        ran <- runAgentCommand (evidenceRequestFor options) translation request command
-        written <- writeEvidenceFile (options ^. #evidenceFile) (ran ^. #evidence)
-        pure (interpret options staged request (ran ^. #outcome) (ran ^. #evidence) written)
+        | otherwise -> reviewedRun req path
+      selected -> do
+        checked <- resolvePolicyInput (req ^. #provider) (staged ^. #ceiling . #policyPermissions) selected
+        case checked of
+          Left err -> pure (refusedRun (renderAgentRenderError err))
+          Right input -> do
+            let resolved = req & #safety . #policyInput .~ input
+            case renderJobCommand (staged ^. #job) resolved of
+              Left err -> pure (refusedRun (renderAgentRenderError err))
+              Right (command, translation) -> do
+                ran <- runAgentCommand (evidenceRequestFor options) translation resolved command
+                written <- writeEvidenceFile (options ^. #evidenceFile) (ran ^. #evidence)
+                pure (interpret options staged resolved (ran ^. #outcome) (ran ^. #evidence) written)
   where
-    request0 = agentJobRequest (staged ^. #job) promptBody
     prepared = do
-      ceilingGuard staged request0
-      (command, translation) <- renderJobCommand (staged ^. #job) request0
-      pure (request0, command, translation)
-    reviewedRun request command path = do
+      let base = agentJobRequest (staged ^. #job) promptBody
+      selected <- case (options ^. #codexHooks, options ^. #claudeSettings) of
+        (Just _, Just _) -> Left (SafetyNotExpressible (base ^. #provider) "choose only one of --codex-hooks and --claude-settings")
+        (hooks, settings) -> Right ((TP.CodexHooksFile <$> hooks) <|> (TP.ClaudeSettingsFile <$> settings))
+      let req = base & #safety . #policyInput .~ selected
+      ceilingGuard staged req
+      checkRawArgs (req ^. #provider) (req ^. #outputFormat == JsonFormat) (not (null (req ^. #safety . #allowedTools))) (req ^. #safety . #providerArgs)
+      pure req
+    reviewedRun request path = do
       missing <- missingEnvironment (request ^. #envRequires)
       if not (null missing)
         then pure (refusedRun ("Required environment variables are missing: " <> Text.intercalate ", " missing))
@@ -1195,8 +1221,8 @@ execute options staged promptBody =
           readCodexHooksFile absolute >>= \case
             Left err -> pure (reviewedFailure "failed" configExitCode err)
             Right (_, hooks) -> do
-              let cfg = defaultCodexAgentConfig & #executable .~ (command ^. #executable)
-                  launch = runCodexAgentWithHooks cfg request hooks
+              let cfg = codexConfigFor (staged ^. #job)
+                  launch = runCodexAgentWithHooks cfg (request & #safety . #policyInput .~ Nothing) hooks
               result <- maybe (Just <$> launch) (\limit -> timeout limit launch) (timeoutMicros (request ^. #timeout))
               case result of
                 Nothing -> pure (reviewedFailure "failed" timeoutExitCode "Reviewed Codex run timed out. Inspect the workspace before retrying.")
@@ -1626,6 +1652,8 @@ ceilingJson sourceLabel ceiling' =
     [ "source" Aeson..= sourceLabel,
       "maxCapability" Aeson..= renderAgentCapability (ceiling' ^. #maxCapability),
       "allowProviderArgs" Aeson..= (ceiling' ^. #allowProviderArgs),
+      "allowClaudeSettings" Aeson..= (ceiling' ^. #policyPermissions . #allowClaudeSettings),
+      "allowCodexHooks" Aeson..= (ceiling' ^. #policyPermissions . #allowCodexHooks),
       "allowedProviders"
         Aeson..= map renderAgentProvider (ceiling' ^. #allowedProviders),
       "allowedTools" Aeson..= (ceiling' ^. #allowedTools),

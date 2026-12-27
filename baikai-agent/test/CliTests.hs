@@ -77,6 +77,11 @@ cliTests =
       testGroup
         "agent show"
         [ showExplainsWithProvenanceTest,
+          testCase "show refuses raw settings before redacting" $ withWorkspace $ \dir -> do
+            paths <- pathsIn dir (Just "policy {\n allow-provider-args #true\n}\n") "jobs {\n demo {\n provider \"claude\"\n working-dir \".\"\n safety {\n capability \"edit-workspace\"\n provider-args \"--settings=secret-file\"\n }\n }\n}\n"
+            finished <- run paths (options (AgentShow "demo"))
+            assertBool (show finished) (finished ^. #exitCode == 77)
+            assertBool "raw file kept private" (not ("secret-file" `Text.isInfixOf` (finished ^. #standardOutput <> finished ^. #standardError))),
           showRedactsProviderArgumentsTest,
           showPrintsConfigurationBeforeRefusalTest,
           showReportsAnUnreadableFileTest,
@@ -663,7 +668,14 @@ syncKeiroDslRunsTest =
               "--permission-mode",
               "acceptEdits",
               "--allowedTools",
-              "Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite",
+              "Read",
+              "Write",
+              "Edit",
+              "Glob",
+              "Grep",
+              "Bash",
+              "Skill",
+              "TodoWrite",
               "--add-dir",
               Text.pack keiroPath
             ]
@@ -789,6 +801,8 @@ showListsTheCeilingFieldsTest =
         )
         [ "max-capability",
           "allow-provider-args",
+          "allow-claude-settings",
+          "allow-codex-hooks",
           "allowed-providers",
           "allowed-tools",
           "max-timeout",

@@ -22,6 +22,7 @@ import Baikai.Provider.Claude.Internal.Request (describeThinkingFor, mapRequest)
 import Claude.Messages qualified as Messages
 import CliCancellationSpec qualified
 import CliEvidenceSpec qualified
+import CliProcessFixture qualified as Fixture
 import Contract (assertErrorContract)
 import Control.Exception (bracket, try)
 import Control.Lens ((&), (.~), (^.))
@@ -41,9 +42,10 @@ import ShapeSpec qualified
 import SseSpec qualified
 import Streamly.Data.Stream qualified as Stream
 import StructuredCliSpec qualified
-import System.Directory (getPermissions, getTemporaryDirectory, setOwnerExecutable, setPermissions)
+import System.Directory (doesFileExist, getPermissions, getTemporaryDirectory, setOwnerExecutable, setPermissions)
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -82,6 +84,31 @@ main =
         responseFormatMappingTest,
         optionsMappingTest,
         CliCancellationSpec.tests,
+        testCase "policy preflight precedes direct and stream launch, even version probes" $
+          withSystemTempDirectory "invalid-policy" $ \dir -> do
+            let marker = dir <> "/launched"
+            exe <- Fixture.writeExecutable dir "vendor" ("#!/bin/sh\ntouch '" <> marker <> "'\nexit 7\n")
+            let base = ClaudeCli.defaultClaudeCliConfig & #executable .~ exe
+                target = emptyModel & #api .~ AnthropicMessagesCli
+                opts = emptyOptions & #evidence .~ Just (evidenceRequest "preflight")
+                check cfg = do
+                  reg <- newProviderRegistryFrom [ClaudeCli.claudeCliProvider cfg]
+                  direct <- completeRequestWith reg target emptyContext opts
+                  streamed <- Stream.fold (reassembleResponse target) (streamRequestWith reg target emptyContext opts)
+                  mapM_ (\r -> fmap (^. #category) (responseError r) @?= Just InvalidRequest) [direct, streamed]
+                  doesFileExist marker >>= (@?= False)
+            mapM_ check $
+              [ base & #policyInput .~ Just (CodexHooksFile "missing"),
+                base & #policyInput .~ Just (ClaudeSettingsFile "missing"),
+                base & #allowedTools .~ ["--settings"],
+                base & #allowedTools .~ ["Read"] & #extraArgs .~ ["--allowedTools=Write"],
+                base & #extraArgs .~ ["--output-format", "text"]
+              ]
+                <> [ base & #extraArgs .~ raw & #policyInput .~ selected & #policyPermissions . #allowClaudeSettings .~ permit
+                   | raw <- [["--settings", "private"], ["--settings=private"]],
+                     permit <- [True, False],
+                     selected <- [Nothing, Just (ClaudeSettingsFile exe)]
+                   ],
         CliEvidenceSpec.tests,
         ErrorClassSpec.tests,
         EvidenceSpec.tests,
@@ -303,7 +330,8 @@ agentCommandRenderingTest =
             "--permission-mode",
             "acceptEdits",
             "--allowedTools",
-            "Read,Write",
+            "Read",
+            "Write",
             "--add-dir",
             "/work/shared",
             "--add-dir",
@@ -629,7 +657,14 @@ agentKeiroFixtureTest =
             "--permission-mode",
             "acceptEdits",
             "--allowedTools",
-            "Read,Write,Edit,Glob,Grep,Bash,Skill,TodoWrite",
+            "Read",
+            "Write",
+            "Edit",
+            "Glob",
+            "Grep",
+            "Bash",
+            "Skill",
+            "TodoWrite",
             "--add-dir",
             "/work/keiro"
           ]
@@ -654,21 +689,22 @@ batchCommandRenderingTest =
             & #systemPrompt .~ Just "Be terse."
             & #messages .~ Vector.singleton (user "-begin with a dash")
     ClaudeCli.claudeCliCommand cfg model ctx emptyOptions
-      @?= ( "/bin/claude",
-            [ "-p",
-              "--model",
-              "sonnet",
-              "--output-format",
-              "json",
-              "--no-session-persistence",
-              "--system-prompt",
-              "Be terse.",
-              "--allowedTools",
-              "Read",
-              "--",
-              "-begin with a dash"
-            ]
-          )
+      @?= Right
+        ( "/bin/claude",
+          [ "-p",
+            "--model",
+            "sonnet",
+            "--output-format",
+            "json",
+            "--no-session-persistence",
+            "--system-prompt",
+            "Be terse.",
+            "--allowedTools",
+            "Read",
+            "--",
+            "-begin with a dash"
+          ]
+        )
 
 batchEffortRenderingTests :: TestTree
 batchEffortRenderingTests =
@@ -691,23 +727,24 @@ batchEffortRenderingTests =
                 & #messages .~ Vector.singleton (user "ping")
             opts = emptyOptions & #thinking .~ Just level
         ClaudeCli.claudeCliCommand cfg model ctx opts
-          @?= ( "/bin/claude",
-                [ "-p",
-                  "--model",
-                  "sonnet",
-                  "--output-format",
-                  "json",
-                  "--no-session-persistence",
-                  "--system-prompt",
-                  "Be terse.",
-                  "--effort",
-                  expected,
-                  "--allowedTools",
-                  "Read",
-                  "--",
-                  "ping"
-                ]
-              )
+          @?= Right
+            ( "/bin/claude",
+              [ "-p",
+                "--model",
+                "sonnet",
+                "--output-format",
+                "json",
+                "--no-session-persistence",
+                "--system-prompt",
+                "Be terse.",
+                "--effort",
+                expected,
+                "--allowedTools",
+                "Read",
+                "--",
+                "ping"
+              ]
+            )
     | (name, level, expected) <-
         [ ("none as low", ThinkingNone, "low"),
           ("minimal as low", ThinkingMinimal, "low"),

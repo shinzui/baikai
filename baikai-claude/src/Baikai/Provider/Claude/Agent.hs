@@ -19,6 +19,7 @@ module Baikai.Provider.Claude.Agent
     defaultClaudeAgentConfig,
     claudeAgentCommand,
     claudeAgentThinking,
+    claudePolicyArgs,
   )
 where
 
@@ -30,6 +31,8 @@ import Baikai.Agent
     AgentProvider (..),
     AgentRenderError (..),
     AgentRunRequest,
+    checkAbsolutePolicy,
+    checkRawArgs,
   )
 import Baikai.Evidence
   ( ThinkingAdjustment (..),
@@ -39,6 +42,7 @@ import Baikai.Evidence
   )
 import Baikai.Prelude
 import Baikai.ThinkingLevel (ThinkingLevel (..), renderThinkingLevel)
+import Baikai.ToolPolicy (AgentPolicyInput (..))
 import Data.Generics.Labels ()
 import Data.Text qualified as Text
 
@@ -93,6 +97,8 @@ claudeAgentCommand cfg req
       Left (ProviderMismatch AgentClaude (req ^. #provider))
   | req ^. #effort == Just ThinkingPersistent = Left (UnsupportedEffort AgentClaude ThinkingPersistent)
   | otherwise = do
+      checkRawArgs AgentClaude (req ^. #outputFormat == JsonFormat) (not (null (req ^. #safety . #allowedTools))) (cfg ^. #extraArgs <> req ^. #safety . #providerArgs)
+      policy <- claudePolicyArgs (req ^. #safety . #policyInput) (req ^. #safety . #allowedTools)
       permission <- permissionModeArgs (req ^. #safety . #capability)
       pure
         ( AgentCommand
@@ -104,7 +110,7 @@ claudeAgentCommand cfg req
                   <> effortArgs req
                   <> outputFormatArgs req
                   <> permission
-                  <> allowedToolArgs req
+                  <> policy
                   <> extraDirArgs req
                   <> fmap Text.unpack (cfg ^. #extraArgs)
                   <> fmap Text.unpack (req ^. #safety . #providerArgs),
@@ -203,27 +209,23 @@ outputFormatArgs req = case req ^. #outputFormat of
   TextFormat -> []
   JsonFormat -> ["--output-format", "json"]
 
--- | Render the request's tool __grants__.
---
--- @--allowedTools@ pre-approves the named tools: its help reads "list
--- of tool names to allow", so this widens what the permission mode
--- would approve on its own rather than narrowing it. Whether the
--- operator permits each grant has already been decided by
--- 'Baikai.Agent.applyAgentCeiling' before a renderer is reached, so
--- nothing is checked here.
---
--- The names are joined with commas into one argument rather than passed
--- as several values, because @--allowedTools@ is variadic and separate
--- values could absorb a following flag.
-allowedToolArgs :: AgentRunRequest -> [String]
-allowedToolArgs req = case req ^. #safety . #allowedTools of
-  [] -> []
-  tools -> ["--allowedTools", Text.unpack (Text.intercalate "," tools)]
+-- | Both Claude transports use the same argv boundaries. A grant may
+-- contain spaces and commas. The path must still name the original file.
+claudePolicyArgs :: Maybe AgentPolicyInput -> [Text] -> Either AgentRenderError [String]
+claudePolicyArgs selected grants = do
+  settings <- case selected of
+    Nothing -> Right []
+    Just (ClaudeSettingsFile path) -> do
+      checkAbsolutePolicy AgentClaude path
+      Right ["--settings", path]
+    Just CodexHooksFile {} -> Left (SafetyNotExpressible AgentClaude "cannot use Codex hooks")
+  if any invalid grants
+    then Left (UnsupportedToolRestriction AgentClaude "expected nonblank grants that cannot be options")
+    else Right (settings <> ["--allowedTools" | not (null grants)] <> map Text.unpack grants)
+  where
+    invalid t = Text.null (Text.strip t) || "-" `Text.isPrefixOf` Text.stripStart t || Text.any (== '\0') t
 
--- | On Claude Code @--add-dir@ grants tool /access/ to a directory. The
--- identically named @codex exec@ flag grants /write/ access, so the
--- shared @extraDirs@ field means "directories this run may reach" and
--- the precise authority is provider-dependent.
+-- | Claude grants access here. Codex grants write access for its corresponding flag.
 extraDirArgs :: AgentRunRequest -> [String]
 extraDirArgs req =
   concatMap (\dir -> ["--add-dir", dir]) (req ^. #extraDirs)

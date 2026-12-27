@@ -34,6 +34,9 @@ module Baikai.Provider.OpenAI.Cli
   ( CodexCliConfig,
     executable,
     extraArgs,
+    policyInput,
+    policyPermissions,
+    extraDirs,
     workingDir,
     skipGitRepoCheck,
     ephemeral,
@@ -50,11 +53,12 @@ module Baikai.Provider.OpenAI.Cli
 where
 
 import Baikai.Agent (AgentCapability (AgentEditWorkspace))
+import Baikai.Agent qualified as Agent
 import Baikai.Api (Api (..))
 import Baikai.Content (AssistantContent (..), TextContent (..))
 import Baikai.Context (Context)
 import Baikai.Context qualified as Context
-import Baikai.Error (BaikaiError, processError, providerError)
+import Baikai.Error (BaikaiError, invalidRequest, processError, providerError)
 import Baikai.Evidence qualified as Ev
 import Baikai.Evidence.Build qualified as Build
 import Baikai.Message (AssistantPayload (..))
@@ -106,6 +110,9 @@ import System.Process qualified as P
 data CodexCliConfig = CodexCliConfig
   { executable :: !FilePath,
     extraArgs :: ![Text],
+    policyInput :: !(Maybe TP.AgentPolicyInput),
+    policyPermissions :: !TP.PolicyPermissions,
+    extraDirs :: ![FilePath],
     workingDir :: !(Maybe FilePath),
     skipGitRepoCheck :: !Bool,
     ephemeral :: !Bool
@@ -117,6 +124,9 @@ defaultCodexCliConfig =
   CodexCliConfig
     { executable = "codex",
       extraArgs = mempty,
+      policyInput = Nothing,
+      policyPermissions = TP.defaultPolicyPermissions,
+      extraDirs = [],
       workingDir = Nothing,
       skipGitRepoCheck = True,
       ephemeral = True
@@ -212,26 +222,30 @@ codexCliPrompt ctx =
 -- exists only while a call runs, so a pure renderer has no path to
 -- name. Use 'codexCliCommandWith' to see the vector a schema call
 -- spawns.
-codexCliCommand :: CodexCliConfig -> Model -> Context -> Options -> (FilePath, [String])
+codexCliCommand :: CodexCliConfig -> Model -> Context -> Options -> Either Agent.AgentRenderError (FilePath, [String])
 codexCliCommand cfg = codexCliCommandWith cfg Nothing
 
 -- | 'codexCliCommand' with the schema file to pass as
 -- @--output-schema@, rendered after the reasoning-effort override and
 -- before 'extraArgs'. 'Nothing' renders exactly 'codexCliCommand'.
 codexCliCommandWith ::
-  CodexCliConfig -> Maybe FilePath -> Model -> Context -> Options -> (FilePath, [String])
-codexCliCommandWith cfg schemaFile m ctx opts =
-  ( cfg ^. #executable,
-    ["exec"]
-      <> modelArgs m
-      <> ["--json"]
-      <> ["--skip-git-repo-check" | cfg ^. #skipGitRepoCheck]
-      <> ["--ephemeral" | cfg ^. #ephemeral]
-      <> effortArgs opts
-      <> maybe [] (\path -> ["--output-schema", path]) schemaFile
-      <> fmap Text.unpack (cfg ^. #extraArgs)
-      <> ["--", Text.unpack (codexCliPrompt ctx)]
-  )
+  CodexCliConfig -> Maybe FilePath -> Model -> Context -> Options -> Either Agent.AgentRenderError (FilePath, [String])
+codexCliCommandWith cfg schemaFile m ctx opts = do
+  Agent.checkPolicyInput Agent.AgentCodex (cfg ^. #policyPermissions) (cfg ^. #policyInput)
+  Agent.checkPlainCodex (cfg ^. #policyInput) (cfg ^. #extraArgs)
+  pure
+    ( cfg ^. #executable,
+      ["exec"]
+        <> modelArgs m
+        <> ["--json"]
+        <> ["--skip-git-repo-check" | cfg ^. #skipGitRepoCheck]
+        <> ["--ephemeral" | cfg ^. #ephemeral]
+        <> concatMap (\dir -> ["--add-dir", dir]) (cfg ^. #extraDirs)
+        <> effortArgs opts
+        <> maybe [] (\path -> ["--output-schema", path]) schemaFile
+        <> fmap Text.unpack (cfg ^. #extraArgs)
+        <> ["--", Text.unpack (codexCliPrompt ctx)]
+    )
 
 -- | Render Codex's reasoning-effort config override from
 -- 'Options.thinking'. Codex forwards the canonical values verbatim;
@@ -303,14 +317,21 @@ compactJson = Text.unpack . Internal.decodeUtf8Lenient . LBS.toStrict . Aeson.en
 runCodexCli :: CodexCliConfig -> Model -> Context -> Options -> IO Resp.Response
 runCodexCli cfg m ctx opts = do
   either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx >> Context.refuseAsyncToolHistory ctx)
+  case codexCliCommandWith cfg (compactJson <$> requestedSchema opts) m ctx opts of
+    Left err -> do
+      now <- getCurrentTime
+      pure (Resp.errorResponse m now 0 (invalidRequest (Agent.renderAgentRenderError err)))
+    Right (exe, args) -> launchExec cfg m ctx opts exe args
+
+launchExec :: CodexCliConfig -> Model -> Context -> Options -> FilePath -> [String] -> IO Resp.Response
+launchExec cfg m ctx opts exe args = do
   let schema = requestedSchema opts
       -- The envelope names the schema itself where the spawned vector
       -- names its temporary file: the random path would make the
       -- request commitment unreproducible, and the schema is what
       -- actually crossed the boundary.
-      (exe, args) = codexCliCommandWith cfg (compactJson <$> schema) m ctx opts
-      procSpec schemaFile =
-        (P.proc exe (snd (codexCliCommandWith cfg schemaFile m ctx opts)))
+      procSpec argv =
+        (P.proc exe argv)
           { P.std_in = P.NoStream,
             P.std_out = P.CreatePipe,
             P.std_err = P.CreatePipe,
@@ -334,8 +355,9 @@ runCodexCli cfg m ctx opts = do
             st
             mErr
         traverse (observeCodexCli exe mReport st) prepared
-      launch schemaFile =
-        withOwnedProcess (procSpec schemaFile) (consume start mkEv (isJust schema) m)
+      launch schemaFile = do
+        (_, argv) <- either (Control.Exception.throwIO . invalidRequest . Agent.renderAgentRenderError) pure (codexCliCommandWith cfg schemaFile m ctx opts)
+        withOwnedProcess (procSpec argv) (consume start mkEv (isJust schema) m)
   -- Writing the schema file sits inside 'Internal.trySync' too, so a
   -- temporary directory that cannot be written becomes an error-shaped
   -- response rather than an exception escaping the provider.

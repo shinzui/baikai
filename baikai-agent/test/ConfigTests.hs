@@ -835,6 +835,8 @@ ceilingPolicyKeysTest =
               [ "policy {",
                 "  allowed-tools \"Bash\"",
                 "  max-timeout \"2h\"",
+                "  allow-claude-settings #true",
+                "  allow-codex-hooks #false",
                 "  max-output-limit \"unlimited\"",
                 "}"
               ]
@@ -848,6 +850,8 @@ ceilingPolicyKeysTest =
           assertFailure
             ("loading the ceiling failed: " <> Text.unpack (renderAgentConfigError problem))
         Right ceiling' -> do
+          ceiling' ^. #policyPermissions . #allowClaudeSettings @?= True
+          ceiling' ^. #policyPermissions . #allowCodexHooks @?= False
           ceiling' ^. #allowedTools @?= ["Bash"]
           ceiling' ^. #maxTimeout @?= Just 7200
           ceiling' ^. #maxOutputLimit @?= Nothing

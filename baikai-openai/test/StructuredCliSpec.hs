@@ -57,12 +57,12 @@ renderingTests =
       testCase "codexCliCommand renders no --output-schema even for a JsonSchema request" $
         assertBool
           "no schema flag"
-          ("--output-schema" `notElem` snd (CodexCli.codexCliCommand cfg testModel testContext schemaOptions)),
+          ("--output-schema" `notElem` either (error . show) snd (CodexCli.codexCliCommand cfg testModel testContext schemaOptions)),
       testCase "codexCliCommandWith Nothing is codexCliCommand" $
         CodexCli.codexCliCommandWith cfg Nothing testModel testContext schemaOptions
           @?= CodexCli.codexCliCommand cfg testModel testContext schemaOptions,
       testCase "codexCliCommandWith places --output-schema <file> before the extra args" $ do
-        let (_, args) = CodexCli.codexCliCommandWith cfg (Just "/tmp/s.json") testModel testContext schemaOptions
+        (_, args) <- either (assertFailure . show) pure $ CodexCli.codexCliCommandWith cfg (Just "/tmp/s.json") testModel testContext schemaOptions
         case break (== "--output-schema") args of
           (_, "--output-schema" : "/tmp/s.json" : rest) ->
             assertBool ("extra args follow the schema: " <> show rest) (["--color", "never"] `isPrefixOf` rest)

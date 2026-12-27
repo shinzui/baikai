@@ -339,7 +339,7 @@ buildEvidence ::
   ToolObservations ->
   IO (Maybe ModelCallEvidence)
 buildEvidence wanted translation req cmd start end result (session, model, tokens) =
-  case evidenceStatus result of
+  case evidenceStatus (req ^. #safety . #policyInput) result of
     Nothing -> pure Nothing
     Just (st, failure) -> do
       cid <- newCallId
@@ -371,8 +371,10 @@ buildEvidence wanted translation req cmd start end result (session, model, token
 -- tokens, and may well have changed the working tree before it was
 -- killed, which is precisely the run an operator most wants a record of.
 evidenceStatus ::
-  Either AgentRunFailure AgentRunResult -> Maybe (CallStatus, Maybe BaikaiError)
-evidenceStatus = \case
+  Maybe TP.AgentPolicyInput ->
+  Either AgentRunFailure AgentRunResult ->
+  Maybe (CallStatus, Maybe BaikaiError)
+evidenceStatus selected = \case
   Left failure@(RunTimedOut _) ->
     Just (CallAborted, Just (providerError (renderAgentRunFailure failure)))
   Left _ -> Nothing
@@ -381,7 +383,14 @@ evidenceStatus = \case
     ExitFailure code ->
       Just
         ( CallFailed,
-          Just (processError code (stderrTail (ran ^. #stderr)))
+          Just
+            ( processError
+                code
+                ( case selected of
+                    Just TP.ClaudeSettingsFile {} -> "Claude failed with private settings."
+                    _ -> stderrTail (ran ^. #stderr)
+                )
+            )
         )
 
 -- | How much of a failed run's standard error the evidence record

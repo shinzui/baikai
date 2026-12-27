@@ -23,6 +23,7 @@ import Baikai.Agent
     AgentRunOutcome (..),
     AgentRunRequest,
     agentRunRequest,
+    capturedBytes,
   )
 import Baikai.Agent.Run
   ( agentConfigurationEnvelope,
@@ -77,6 +78,16 @@ evidenceTests =
               fmap (^. #toolReport) (o ^. #outcome) @?= Right emptyToolReport
         check "0" ClaudeSuccess
         check "7" Unconfirmed,
+      testCase "failure evidence excludes settings diagnostics while raw streams remain intact" $
+        withFake "#!/bin/sh\nif [ \"$1\" = --version ]; then echo version; exit; fi\necho '" "{\"result\":\"private-sentinel\",\"permission_denials\":[{}]}" "'\necho private-sentinel >&2\nexit 7\n" $ \dir exe -> do
+          o <- runWith (wanted "private") dir exe [] ((#outputFormat .~ JsonFormat) . (#safety . #policyInput .~ Just (ClaudeSettingsFile exe)))
+          ev <- oneEvidence o
+          assertBool "sanitized evidence" (not ("private-sentinel" `isInfixOf` show (Aeson.encode ev)))
+          case o ^. #outcome of
+            Left e -> assertFailure (show e)
+            Right r -> do
+              capturedBytes (r ^. #stderr) @?= Just "private-sentinel\n"
+              r ^. #toolReport @?= ToolReport (Reported [RefusedTool Nothing Nothing]) Unconfirmed,
       reportedRunTest,
       silentToolTest,
       nonZeroExitTest,

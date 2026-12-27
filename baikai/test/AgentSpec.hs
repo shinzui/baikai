@@ -6,7 +6,7 @@ import Baikai.ToolPolicy qualified as TP
 import Data.Text qualified as Text
 import System.Exit (ExitCode (..))
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 
 tests :: TestTree
 tests =
@@ -46,6 +46,16 @@ requestDefaultTest =
     req ^. #safety . #capability @?= AgentReadOnly
     req ^. #safety . #allowedTools @?= []
     req ^. #safety . #providerArgs @?= []
+    req ^. #safety . #policyInput @?= Nothing
+    let broad = defaultAgentCeiling & #maxCapability .~ AgentFullAccess & #allowProviderArgs .~ True & #maxOutputLimit .~ Nothing
+        violations file = ceilingViolations broad (req & #safety . #policyInput .~ Just file)
+    defaultAgentCeiling ^. #policyPermissions @?= TP.PolicyPermissions False True
+    mapM_
+      ( \file -> case violations file of
+          [PolicyInputRejected AgentClaude why] -> assertBool "private input" (not ("private" `Text.isInfixOf` why))
+          other -> assertFailure (show other)
+      )
+      [TP.ClaudeSettingsFile "private", TP.CodexHooksFile "private"]
     req ^. #timeout @?= Nothing
     req ^. #output @?= InheritOutput
     req ^. #outputFormat @?= TextFormat

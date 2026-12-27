@@ -48,6 +48,7 @@ binaryTests =
     "the built baikai binary"
     [ reportsTheThreadedRuntimeTest,
       timesOutAHungAgentTest,
+      policyFileTest,
       persistentCodexTest,
       writesUtf8UnderCLocaleTest
     ]
@@ -213,6 +214,72 @@ captureJob jobName executable workspace deadline =
       "  }",
       "}"
     ]
+
+policyFileTest :: TestTree
+policyFileTest = testCase "invocation files cannot bypass authority or leak into later jobs" $
+  withSystemTempDirectory "baikai-policy" $ \dir -> do
+    exe <- builtBaikai
+    let workspace = dir </> "workspace"
+        config = dir </> "agents.kdl"
+        stub = dir </> "vendor"
+        args = dir </> "args"
+        caller = dir </> "caller"
+        settings = caller </> "my settings.json"
+        file = ["--claude-settings", "my settings.json"]
+        hooks = ["--codex-hooks", "my settings.json"]
+        invoke flags = runBaikai exe (["agent", "run", "demo", "--prompt", "--dash", "--user-config", config, "--json"] <> flags) [] caller
+        configure provider allow raw =
+          writeFile config $
+            unlines
+              [ "policy {",
+                " allow-provider-args #true",
+                " allowed-tools \"Bash(echo a,b)\"",
+                " allow-claude-settings " <> allow,
+                " allow-codex-hooks #false",
+                "}",
+                "jobs {",
+                " demo {",
+                " provider \"" <> provider <> "\"",
+                " executable \"" <> stub <> "\"",
+                " working-dir \"" <> workspace <> "\"",
+                " output \"capture\"",
+                " output-format \"json\"",
+                " safety {",
+                " capability \"edit-workspace\"",
+                if provider == "claude" then " allowed-tools \"Read\" \"Bash(echo a,b)\"" else "",
+                raw,
+                " }",
+                " }",
+                "}"
+              ]
+        refused flags = do
+          (code, out, err) <- invoke flags
+          assertBool (show (code, out, err)) (code == ExitFailure 77)
+          doesFileExist args >>= (@?= False)
+    createDirectoryIfMissing True workspace
+    createDirectoryIfMissing True caller
+    writeFile settings "{}"
+    writeExecutable stub (Text.pack ("#!/bin/sh\nprintf '%s\\n' \"$@\" > '" <> args <> "'\ncat >/dev/null\necho '{\"result\":\"done\",\"permission_denials\":[]}'\n"))
+    configure "codex" "#true" ""
+    mapM_ refused [file, hooks]
+    configure "claude" "#false" ""
+    writeFile (workspace </> "repo.kdl") "policy {\n allow-claude-settings #true\n}\n"
+    refused (file <> ["--config", workspace </> "repo.kdl"])
+    mapM_
+      ( \raw -> do
+          configure "claude" "#true" (" provider-args " <> raw)
+          mapM_ refused [[], file]
+      )
+      ["\"--settings\" \"secret\"", "\"--settings=secret\""]
+    configure "claude" "#true" ""
+    mapM_ refused [hooks, file <> hooks, ["--claude-settings", "{}"], ["--claude-settings", "absent"]]
+    (code, out, err) <- invoke file
+    assertBool (show (out, err)) (code == ExitSuccess)
+    received <- lines <$> readFile args
+    dropWhile (/= "--settings") received @?= ["--settings", settings, "--allowedTools", "Read", "Bash(echo a,b)"]
+    (again, _, _) <- invoke []
+    again @?= ExitSuccess
+    lines <$> readFile args >>= (@?= filter (\arg -> arg /= "--settings" && arg /= settings) received)
 
 persistentCodexTest :: TestTree
 persistentCodexTest =

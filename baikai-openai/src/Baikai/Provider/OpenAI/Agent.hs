@@ -31,6 +31,7 @@ import Baikai.Agent
     AgentProvider (..),
     AgentRenderError (..),
     AgentRunRequest,
+    checkPlainCodex,
   )
 import Baikai.Evidence
   ( ThinkingAdjustment (..),
@@ -99,6 +100,7 @@ codexAgentCommand cfg req
   | req ^. #provider /= AgentCodex =
       Left (ProviderMismatch AgentCodex (req ^. #provider))
   | otherwise = do
+      checkPlainCodex (req ^. #safety . #policyInput) (cfg ^. #extraArgs <> req ^. #safety . #providerArgs)
       toolRestrictionGuard req
       sandbox <- sandboxArgs (req ^. #safety . #capability)
       pure

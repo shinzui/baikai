@@ -33,6 +33,7 @@ import Baikai.Provider.OpenAI.Shape (describeThinkingShape)
 import BillingSpec qualified
 import CliCancellationSpec qualified
 import CliEvidenceSpec qualified
+import CliProcessFixture qualified as Fixture
 import Contract (assertErrorContract, assertOneErrorTerminal)
 import Control.Exception (bracket)
 import Control.Lens ((&), (.~), (^.))
@@ -63,9 +64,10 @@ import ShapeSpec qualified
 import SseSpec qualified
 import Streamly.Data.Stream qualified as Stream
 import StructuredCliSpec qualified
-import System.Directory (getPermissions, getTemporaryDirectory, setOwnerExecutable, setPermissions)
+import System.Directory (doesFileExist, getPermissions, getTemporaryDirectory, setOwnerExecutable, setPermissions)
 import System.Environment (lookupEnv, setEnv, unsetEnv)
 import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
 import System.Timeout (timeout)
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -111,6 +113,25 @@ main =
         optionsMappingTest,
         BillingSpec.tests,
         CliCancellationSpec.tests,
+        testCase "policy preflight precedes direct and stream launch, even version probes" $
+          withSystemTempDirectory "invalid-policy" $ \dir -> do
+            let marker = dir <> "/launched"
+            exe <- Fixture.writeExecutable dir "vendor" ("#!/bin/sh\ntouch '" <> marker <> "'\nexit 7\n")
+            let base = CodexCli.defaultCodexCliConfig & #executable .~ exe
+                target = emptyModel & #api .~ OpenAICompletionsCli
+                opts = emptyOptions & #evidence .~ Just (evidenceRequest "preflight")
+                check cfg = do
+                  reg <- newProviderRegistryFrom [CodexCli.codexCliProvider cfg]
+                  direct <- completeRequestWith reg target emptyContext opts
+                  streamed <- Stream.fold (reassembleResponse target) (streamRequestWith reg target emptyContext opts)
+                  mapM_ (\r -> fmap (^. #category) (responseError r) @?= Just InvalidRequest) [direct, streamed]
+                  doesFileExist marker >>= (@?= False)
+            mapM_ check $
+              [ base & #policyInput .~ Just (ClaudeSettingsFile "missing") & #policyPermissions . #allowClaudeSettings .~ True,
+                base & #policyInput .~ Just (CodexHooksFile exe) & #policyPermissions . #allowCodexHooks .~ False,
+                base & #extraArgs .~ ["--dangerously-bypass-hook-trust"],
+                base & #extraArgs .~ ["--dangerously-bypass-hook-trust=true"]
+              ],
         CliEvidenceSpec.tests,
         ErrorClassSpec.tests,
         EvidenceSpec.tests,
@@ -829,15 +850,16 @@ batchCommandRenderingTest =
             & #provider .~ "openai"
         ctx = emptyContext & #messages .~ Vector.singleton (user "-begin with a dash")
     CodexCli.codexCliCommand CodexCli.defaultCodexCliConfig model ctx emptyOptions
-      @?= ( "codex",
-            [ "exec",
-              "--json",
-              "--skip-git-repo-check",
-              "--ephemeral",
-              "--",
-              "-begin with a dash"
-            ]
-          )
+      @?= Right
+        ( "codex",
+          [ "exec",
+            "--json",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--",
+            "-begin with a dash"
+          ]
+        )
 
 batchEffortRenderingTest :: TestTree
 batchEffortRenderingTest =
@@ -850,25 +872,26 @@ batchEffortRenderingTest =
         ctx = emptyContext & #messages .~ Vector.singleton (user "ping")
         opts = emptyOptions & #thinking .~ Just ThinkingXHigh
     CodexCli.codexCliCommand CodexCli.defaultCodexCliConfig model ctx opts
-      @?= ( "codex",
-            [ "exec",
-              "--json",
-              "--skip-git-repo-check",
-              "--ephemeral",
-              "-c",
-              "model_reasoning_effort=xhigh",
-              "--",
-              "ping"
-            ]
-          )
+      @?= Right
+        ( "codex",
+          [ "exec",
+            "--json",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "-c",
+            "model_reasoning_effort=xhigh",
+            "--",
+            "ping"
+          ]
+        )
 
 persistentBatchCommandTest :: TestTree
 persistentBatchCommandTest =
   testCase "Astra persistent batch overrides model and effort before the prompt" $ do
     let m = emptyModel & #modelId .~ "gpt-6.3-astra" & #api .~ OpenAICompletionsCli
         opts = emptyOptions & #thinking .~ Just ThinkingPersistent
-    snd (CodexCli.codexCliCommand CodexCli.defaultCodexCliConfig m (contextOf [user "ping"]) opts)
-      @?= ["exec", "--model", "gpt-6.3-astra", "--json", "--skip-git-repo-check", "--ephemeral", "-c", "model_reasoning_effort=persistent", "--", "ping"]
+    fmap snd (CodexCli.codexCliCommand CodexCli.defaultCodexCliConfig m (contextOf [user "ping"]) opts)
+      @?= Right ["exec", "--model", "gpt-6.3-astra", "--json", "--skip-git-repo-check", "--ephemeral", "-c", "model_reasoning_effort=persistent", "--", "ping"]
 
 batchSystemPromptTest :: TestTree
 batchSystemPromptTest =
@@ -883,15 +906,16 @@ batchSystemPromptTest =
             & #systemPrompt .~ Just "Be terse."
             & #messages .~ Vector.singleton (user "ping")
     CodexCli.codexCliCommand CodexCli.defaultCodexCliConfig model ctx emptyOptions
-      @?= ( "codex",
-            [ "exec",
-              "--json",
-              "--skip-git-repo-check",
-              "--ephemeral",
-              "--",
-              "System instructions:\nBe terse.\n\nUser request:\nping"
-            ]
-          )
+      @?= Right
+        ( "codex",
+          [ "exec",
+            "--json",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--",
+            "System instructions:\nBe terse.\n\nUser request:\nping"
+          ]
+        )
 
 stderrFloodTest :: TestTree
 stderrFloodTest =

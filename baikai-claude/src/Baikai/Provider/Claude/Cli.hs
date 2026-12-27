@@ -38,6 +38,9 @@ module Baikai.Provider.Claude.Cli
   ( ClaudeCliConfig,
     executable,
     extraArgs,
+    policyInput,
+    policyPermissions,
+    allowedTools,
     workingDir,
     claudeCliCommand,
     claudeCliThinking,
@@ -47,6 +50,7 @@ module Baikai.Provider.Claude.Cli
   )
 where
 
+import Baikai.Agent qualified as Agent
 import Baikai.Api (Api (..))
 import Baikai.Content (AssistantContent (..), TextContent (..))
 import Baikai.Context (Context)
@@ -57,6 +61,7 @@ import Baikai.Evidence.Build qualified as Build
 import Baikai.Message (AssistantPayload (..))
 import Baikai.Model (Model)
 import Baikai.Options (Options)
+import Baikai.Provider.Claude.Agent (claudePolicyArgs)
 import Baikai.Provider.Cli.Internal qualified as Internal
 import Baikai.Provider.Cli.Process.Internal (withOwnedProcess, withOwnedWorker)
 import Baikai.Provider.Registry
@@ -70,6 +75,7 @@ import Baikai.StopReason (StopReason (..))
 import Baikai.Stream (liftCompleteToStream)
 import Baikai.ThinkingLevel (ThinkingLevel (ThinkingMinimal, ThinkingNone, ThinkingPersistent), renderThinkingLevel)
 import Baikai.ToolPolicy
+import Baikai.ToolPolicy qualified as TP
 import Baikai.Usage (Usage, zeroUsage)
 import Control.Exception (SomeException, displayException, fromException)
 import Control.Exception qualified
@@ -92,6 +98,9 @@ import System.Process qualified as P
 data ClaudeCliConfig = ClaudeCliConfig
   { executable :: !FilePath,
     extraArgs :: ![Text],
+    policyInput :: !(Maybe TP.AgentPolicyInput),
+    policyPermissions :: !TP.PolicyPermissions,
+    allowedTools :: ![Text],
     workingDir :: !(Maybe FilePath)
   }
   deriving stock (Eq, Show, Generic)
@@ -101,6 +110,9 @@ defaultClaudeCliConfig =
   ClaudeCliConfig
     { executable = "claude",
       extraArgs = mempty,
+      policyInput = Nothing,
+      policyPermissions = TP.defaultPolicyPermissions,
+      allowedTools = [],
       workingDir = Nothing
     }
 
@@ -135,18 +147,22 @@ claudeCliProvider cfg =
 -- | Render the executable and arguments for a @claude -p@ batch call.
 -- The prompt is preceded by @--@ so dash-leading prompts and variadic
 -- flags in 'extraArgs' cannot be parsed as options.
-claudeCliCommand :: ClaudeCliConfig -> Model -> Context -> Options -> (FilePath, [String])
-claudeCliCommand cfg m ctx opts =
-  ( cfg ^. #executable,
-    ["-p"]
-      <> modelArgs m
-      <> ["--output-format", "json", "--no-session-persistence"]
-      <> systemPromptArgs ctx
-      <> effortArgs opts
-      <> schemaArgs opts
-      <> fmap Text.unpack (cfg ^. #extraArgs)
-      <> ["--", Text.unpack (Internal.renderPrompt ctx)]
-  )
+claudeCliCommand :: ClaudeCliConfig -> Model -> Context -> Options -> Either Agent.AgentRenderError (FilePath, [String])
+claudeCliCommand cfg m ctx opts = do
+  validateClaude cfg
+  policy <- claudePolicyArgs (cfg ^. #policyInput) (cfg ^. #allowedTools)
+  pure
+    ( cfg ^. #executable,
+      ["-p"]
+        <> modelArgs m
+        <> ["--output-format", "json", "--no-session-persistence"]
+        <> systemPromptArgs ctx
+        <> effortArgs opts
+        <> schemaArgs opts
+        <> policy
+        <> fmap Text.unpack (cfg ^. #extraArgs)
+        <> ["--", Text.unpack (Internal.renderPrompt ctx)]
+    )
 
 -- | Render @--json-schema@ from a 'JsonSchema' response format, as the
 -- schema's compact JSON. Every other format renders nothing.
@@ -231,7 +247,22 @@ runClaudeCli cfg m ctx opts = do
     Just ThinkingPersistent -> Control.Exception.throwIO (invalidRequest "Claude Code does not support persistent reasoning")
     _ -> pure ()
   either Control.Exception.throwIO pure (Context.refuseAssistantDataHistory ctx >> Context.refuseAssistantReplayHistory ctx >> Context.refuseAsyncToolHistory ctx)
-  let (exe, args) = claudeCliCommand cfg m ctx opts
+  selected <- case validateClaude cfg of
+    Left err -> pure (Left err)
+    Right () -> Agent.resolvePolicyInput Agent.AgentClaude (cfg ^. #policyPermissions) (cfg ^. #policyInput)
+  case selected >>= (\file -> claudeCliCommand (cfg & #policyInput .~ file) m ctx opts) of
+    Left err -> do
+      now <- getCurrentTime
+      pure (Resp.errorResponse m now 0 (invalidRequest (Agent.renderAgentRenderError err)))
+    Right (exe, args) -> launchClaude cfg m opts exe args
+
+validateClaude :: ClaudeCliConfig -> Either Agent.AgentRenderError ()
+validateClaude cfg = do
+  Agent.checkPolicyInput Agent.AgentClaude (cfg ^. #policyPermissions) (cfg ^. #policyInput)
+  Agent.checkRawArgs Agent.AgentClaude True (not (null (cfg ^. #allowedTools))) (cfg ^. #extraArgs)
+
+launchClaude :: ClaudeCliConfig -> Model -> Options -> FilePath -> [String] -> IO Resp.Response
+launchClaude cfg m opts exe args = do
   start <- getCurrentTime
   executed <-
     Internal.trySync
@@ -269,7 +300,10 @@ runClaudeCli cfg m ctx opts = do
             st
             mErr
         traverse (observeClaudeCli exe mReport st) prepared
-      failedWith tools mReport err = do
+      failedWith tools mReport original = do
+        let err = case cfg ^. #policyInput of
+              Just ClaudeSettingsFile {} -> original & #message .~ "Claude failed with private settings."
+              _ -> original
         ev <- evidenceFor mReport Ev.CallFailed (Just err)
         let resp = Resp.errorResponse m end (millisBetween start end) err
         pure resp {Resp.toolReport = tools {completion = Unconfirmed}, Resp.evidence = ev, Resp.responseId = mReport >>= (^. #sessionId)}
