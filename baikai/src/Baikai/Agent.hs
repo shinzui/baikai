@@ -762,10 +762,10 @@ checkRawArgs p ownsFormat ownsGrants args = case filter reserved (map (Text.take
           || (ownsGrants && flag `elem` ["--allowedTools", "--allowed-tools"])
       AgentCodex -> flag == "--dangerously-bypass-hook-trust" || (ownsFormat && flag `elem` ["--json", "--experimental-json"])
 
-checkPlainCodex :: Maybe AgentPolicyInput -> [Text] -> Either AgentRenderError ()
-checkPlainCodex selected args = do
+checkPlainCodex :: AgentOutputFormat -> Maybe AgentPolicyInput -> [Text] -> Either AgentRenderError ()
+checkPlainCodex format selected args = do
   checkPolicyInput AgentCodex defaultPolicyPermissions selected
-  checkRawArgs AgentCodex True False args
+  checkRawArgs AgentCodex (format == JsonFormat) False args
   case selected of
     Nothing -> Right ()
     Just _ -> Left (SafetyNotExpressible AgentCodex "Codex hooks require reviewed dispatch")

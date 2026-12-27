@@ -4,6 +4,7 @@ module Main (main) where
 import Baikai
 import Baikai.Provider.OpenAI.Cli qualified as Codex
 import Baikai.Provider.OpenAI.ReviewedHooks (answer, parseCodexHooks, reviewedThreadId)
+import Consumer (consumer)
 import Control.Lens ((&), (.~), (^.))
 import Data.Aeson (Value, encode, object, (.=))
 import Data.ByteString qualified as BS
@@ -18,6 +19,7 @@ import System.Timeout (timeout)
 main :: IO ()
 main =
   getArgs >>= \case
+    ["consumer"] -> consumer
     ["batch", mode, dir, file] -> do
       cancel <- lookupEnv "BAIKAI_PROBE_CANCEL"
       let invoke = batch dir file mode
@@ -26,7 +28,7 @@ main =
         Just _ -> do
           result <- timeout 1500000 invoke
           LBS.putStrLn (encode (object ["cancelled" .= (result == Nothing)]))
-    _ -> fail "expected batch stock|scoped DIR FILE"
+    _ -> fail "expected consumer or batch stock|scoped DIR FILE"
 
 batch :: FilePath -> FilePath -> String -> IO Value
 batch dir file mode = case mode of

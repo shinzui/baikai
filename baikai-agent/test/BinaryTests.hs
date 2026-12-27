@@ -22,6 +22,7 @@ import Data.Aeson.KeyMap qualified as KM
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BS8
+import Data.ByteString.Lazy qualified as LBS
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -322,6 +323,16 @@ policyFileTest = testCase "invocation files cannot bypass authority or leak into
     (again, _, _) <- invoke []
     again @?= ExitSuccess
     lines <$> readFile args >>= (@?= filter (\arg -> arg /= "--settings" && arg /= settings) received)
+    writeFile settings "{\"private\":\"private-sentinel\"}"
+    writeExecutable stub (Text.unlines ["#!/bin/sh", "if [ \"$1\" = --version ]; then echo fixture; exit; fi", "cat >/dev/null", "echo private-sentinel >&2", "echo '{\"result\":\"private-sentinel\",\"permission_denials\":[{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"a b\",\"content\":\"private-sentinel\"}}]}'", "exit 7"])
+    (failed, bytes, _) <- invoke (file <> ["--run-id", "sensitive"])
+    failed @?= ExitFailure 7
+    envelope <- either assertFailure pure (Aeson.eitherDecodeStrict bytes)
+    KM.lookup "stderr" envelope @?= Just (Aeson.String "private-sentinel\n")
+    KM.lookup "toolReport" envelope @?= Just (Aeson.toJSON (ToolReport (Reported [RefusedTool (Just "Write") (Just (FileTarget "a b"))]) Unconfirmed))
+    case KM.lookup "evidence" envelope of
+      Just ev@(Aeson.Object _) -> assertBool "private failure evidence" (not (BS.isInfixOf "private-sentinel" (LBS.toStrict (Aeson.encode ev))))
+      _ -> assertFailure "missing failure evidence"
 
 persistentCodexTest :: TestTree
 persistentCodexTest =

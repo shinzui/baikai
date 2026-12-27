@@ -362,6 +362,12 @@ agentOutputFormatTest :: TestTree
 agentOutputFormatTest =
   testCase "unattended codex argv asks for structured events, and only when asked" $ do
     let base = agentRunRequest AgentCodex "/work/project" "reconcile the grammar"
+    let raw = CodexAgent.defaultCodexAgentConfig & #extraArgs .~ ["--json"]
+    legacy <- renderedAgentCommand raw base
+    last (legacy ^. #arguments) @?= "--json"
+    case CodexAgent.codexAgentCommand raw (base & #outputFormat .~ JsonFormat) of
+      Left _ -> pure ()
+      Right _ -> assertFailure "duplicate output flag accepted"
     textual <- renderedAgentCommand CodexAgent.defaultCodexAgentConfig base
     textual ^. #arguments
       @?= [ "exec",

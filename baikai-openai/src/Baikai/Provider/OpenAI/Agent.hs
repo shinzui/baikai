@@ -109,7 +109,7 @@ codexAgentCommand cfg req
   | req ^. #provider /= AgentCodex =
       Left (ProviderMismatch AgentCodex (req ^. #provider))
   | otherwise = do
-      checkPlainCodex (req ^. #safety . #policyInput) (cfg ^. #extraArgs <> req ^. #safety . #providerArgs)
+      checkPlainCodex (req ^. #outputFormat) (req ^. #safety . #policyInput) (cfg ^. #extraArgs <> req ^. #safety . #providerArgs)
       toolRestrictionGuard req
       sandbox <- sandboxArgs (req ^. #safety . #capability)
       pure

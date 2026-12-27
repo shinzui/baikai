@@ -256,7 +256,7 @@ codexCliCommandWith ::
   CodexCliConfig -> Maybe FilePath -> Model -> Context -> Options -> Either Agent.AgentRenderError (FilePath, [String])
 codexCliCommandWith cfg schemaFile m ctx opts = do
   Agent.checkPolicyInput Agent.AgentCodex (cfg ^. #policyPermissions) (cfg ^. #policyInput)
-  Agent.checkPlainCodex (cfg ^. #policyInput) (cfg ^. #extraArgs)
+  Agent.checkPlainCodex Agent.JsonFormat (cfg ^. #policyInput) (cfg ^. #extraArgs)
   pure
     ( cfg ^. #executable,
       ["exec"]

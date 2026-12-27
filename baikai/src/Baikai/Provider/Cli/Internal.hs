@@ -349,6 +349,7 @@ observeExec v@(Object o) acc =
         && case kind of
           Nothing -> False
           Just "thread.started" -> nonblank "thread_id" o /= Nothing
+          Just "turn.started" -> not (acc ^. #completedMessage)
           Just "turn.completed" -> acc ^. #completedMessage && validUsage
           Just "turn.failed" -> False
           Just "item.failed" -> False
@@ -610,6 +611,7 @@ validEarlier :: Value -> Bool
 validEarlier v@(Object o) =
   not (eventFailed o)
     && KeyMap.lookup "is_error" o `elem` [Nothing, Just (Bool False)]
+    && all (\key -> not (KeyMap.member key o) || nonblank key o /= Nothing) ["subtype", "status"]
     && case nonblank "type" o of
       Nothing -> False
       Just "result" -> successfulResult v && nonblank "result" o /= Nothing

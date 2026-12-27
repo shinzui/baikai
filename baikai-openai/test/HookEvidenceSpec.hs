@@ -155,7 +155,7 @@ reviewedPersistent = testCase "both reviewed paths send the Astra model and pers
           "      echo '{\"id\":4,\"result\":{\"turn\":{\"id\":\"u\"}}}'",
           "      test ! -f decline || echo '{\"method\":\"item/completed\",\"params\":{\"threadId\":\"t\",\"turnId\":\"u\",\"item\":{\"type\":\"fileChange\",\"id\":\"d\",\"status\":\"declined\"}}}'",
           "      test ! -f broken || exit 1",
-          "      echo '{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t\",\"turn\":{\"id\":\"u\",\"status\":\"completed\",\"items\":[{\"type\":\"agentMessage\",\"text\":\"done\"}]}}}' ;;",
+          "      echo '{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"t\",\"turn\":{\"id\":\"u\",\"status\":\"completed\",\"items\":[{\"type\":\"agentMessage\",\"id\":\"a\",\"text\":\"done\"}]}}}' ;;",
           "  esac",
           "done"
         ]

@@ -199,6 +199,7 @@ test-suite typesafe-live
 executable tool-policy-probe
   import: common-options
   hs-source-dirs: tool-policy
+  other-modules: Consumer
   main-is: Main.hs
   ghc-options: -threaded
   build-depends:

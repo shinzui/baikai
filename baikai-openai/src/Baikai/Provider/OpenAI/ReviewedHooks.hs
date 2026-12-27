@@ -349,9 +349,15 @@ runReviewedCodexTurnRecording record (ReviewedCodexThread rpc thread once) promp
 declinedItem :: Object -> Parser (Maybe Text)
 declinedItem item = do
   kind <- item .: "type" :: Parser Text
-  status <- item .:? "status" :: Parser (Maybe Text)
-  if kind `elem` ["commandExecution", "fileChange"] && status == Just "declined"
-    then Just <$> (item .: "id" >>= identifierText)
+  identifier <- item .: "id" >>= identifierText
+  if kind `elem` ["commandExecution", "fileChange"]
+    then do
+      status <- item .: "status" :: Parser Text
+      case status of
+        "declined" -> pure (Just identifier)
+        "completed" -> pure Nothing
+        "failed" -> pure Nothing
+        _ -> fail "invalid completed item status"
     else pure Nothing
 
 identifierText :: Text -> Parser Text
@@ -388,9 +394,9 @@ parseTurnEvent thread = withObject "app-server event" $ \message -> do
       "item/completed" -> do
         params <- message .: "params"
         item <- params .: "item"
-        declinedItem item >>= \case
-          Just identifier -> Just <$> (EventCommandDeclined <$> (params .: "threadId" >>= identifierText) <*> (params .: "turnId" >>= identifierText) <*> pure identifier)
-          Nothing -> pure Nothing
+        owner <- params .: "threadId" >>= identifierText
+        turn <- params .: "turnId" >>= identifierText
+        fmap (EventCommandDeclined owner turn) <$> declinedItem item
       _ -> pure Nothing
 
 parseInventory :: CodexHooks -> Value -> Parser [(Text, CodexHookReview)]
