@@ -3,7 +3,7 @@ type: Guide
 title: CLI Providers
 description: Configure and use Claude and Codex batch subprocess providers.
 docId: DOC-2
-timestamp: "2026-11-14T00:03:06Z"
+timestamp: "2026-12-27T05:16:17Z"
 tags: [providers, cli, claude, codex, subprocess]
 generated:
   by: human:nadeem
@@ -34,9 +34,35 @@ Options-as-data, the event stream, the registry, the trace bridge)
 works uniformly across "API call" and "CLI subprocess." They're
 not a tool-equivalent feature path — see [Limitations](#limitations).
 
+## Invocation policy and tool reports
+
+The typed file inputs and `toolReport` below are in the unreleased source.
+Use a fresh registry for each job so a later invocation cannot inherit its
+settings. The embedding application owns `policyPermissions`. Keep private
+settings, hook scripts, receipts and file digests under your control.
+
+To migrate a raw Claude `--settings` argument, remove both the flag and its
+value from `extraArgs`. The split and equals spellings are reserved, even
+with raw arguments enabled. The named file can run hooks, so opt in only
+for a trusted file. Baikai resolves the path from the invoking directory,
+preserves symlinks and passes the original location to Claude. Rules can
+depend on that parent directory. Claude can approve or deny a tool call.
+Each entry in `allowedTools` is a separate grant, even with spaces or commas.
+
 ## Codex batch completion with reviewed hooks
 
-This API is available starting in `baikai-openai 0.7.4.0`.
+The scoped API shipped in `baikai-openai 0.7.4.0`. For a single completion
+on current source, set `CodexCli.policyInput = Just (CodexHooksFile file)`
+on `CodexCli.defaultCodexCliConfig` and register `CodexCli.codexCliProvider cfg`
+in a fresh registry. Set `workingDir` to the reviewed workspace and use
+`extraDirs` for additional writable roots. The stock provider always uses a
+fresh ephemeral workspace-write thread for this input. A changed declaration
+fails before a model request. The only supported raw override here is
+`["-c", "skills.config=…"]`. Disable this input with `allowCodexHooks = False`.
+Review remains mandatory when the switch is on.
+
+For work that must happen between verification and the prompt, leave
+`policyInput` unset and supply parsed declarations instead.
 
 Use `Baikai.Provider.OpenAI.ReviewedHooks.parseCodexHooks` to validate a caller
 file and `Baikai.Provider.OpenAI.Cli.withReviewedCodexCli` to preflight a native
@@ -44,6 +70,13 @@ ephemeral thread. Run `completeReviewedCodexCli` inside that scope. The result
 includes the final assistant answer and native PreToolUse denials. The application
 decides whether a reported denial fails its operation. Keep the callback inside
 the scope so it shares the thread whose hooks were checked.
+Use `completeReviewedCodexCliDetailed` for the pair
+`(ToolReport, Either Text CodexHookTurn)`. It keeps observed blocks on
+protocol errors and reports declined items separately. Each thread permits
+one turn. Reviewed turns have no exec usage or model-call record. A strict
+evidence request fails before the turn. A hook can veto a call. It cannot
+approve one or change the sandbox. A Codex allow rule could grant that
+authority, so Baikai accepts no per-run Codex rules file.
 
 An operator reviews changed declarations separately with
 `baikai agent review-codex-hooks FILE` in the working directory. See
@@ -52,7 +85,7 @@ An operator reviews changed declarations separately with
 ## Batch subprocesses vs interactive launches vs unattended runs
 
 The providers described on this page are batch subprocess providers.
-They call `claude -p` or `codex exec`, wait for the command to finish,
+They call `claude -p`, `codex exec` or the reviewed app-server, wait for the command to finish,
 and return a normal `Response` through `completeRequest` or synthetic
 events through `streamRequest`.
 
@@ -147,26 +180,26 @@ value in `newProviderRegistryFrom`.
 ### `claude -p`
 
 ```haskell
-import Baikai.Provider (registerApiProvider)
-import Baikai.Provider.Claude.Cli
-  ( ClaudeCliConfig
-  , claudeCliProvider
-  , defaultClaudeCliConfig
-  , executable
-  , extraArgs
-  , workingDir
-  )
+import Baikai
+import Baikai.Provider.Claude.Cli qualified as ClaudeCli
 
-main :: IO ()
-main = do
-  registerApiProvider $
-    claudeCliProvider
-      defaultClaudeCliConfig
-        { executable = "/Users/me/.local/bin/claude"
-        , extraArgs = ["--allowed-tools", "Bash,Read"]
-        , workingDir = Just "/path/to/project"
-        }
+runClaude :: FilePath -> Model -> Context -> Options -> IO Response
+runClaude file model ctx opts = do
+  let cfg =
+        ClaudeCli.defaultClaudeCliConfig
+          { ClaudeCli.policyInput = Just (ClaudeSettingsFile file),
+            ClaudeCli.policyPermissions = defaultPolicyPermissions {allowClaudeSettings = True},
+            ClaudeCli.allowedTools = ["Read", "Bash(echo a,b)"]
+          }
+  reg <- newProviderRegistryFrom [ClaudeCli.claudeCliProvider cfg]
+  completeRequestWith reg model ctx opts
 ```
+
+Use a model tagged `AnthropicMessagesCli`. The example requires
+`OverloadedStrings`. To inspect a command without launching it, supply an
+absolute file path and handle `Left AgentRenderError` from `claudeCliCommand`.
+`codexCliCommand` and `codexCliCommandWith` have the same checked return type.
+They refuse a hooks file because a plain exec command cannot enforce it.
 
 ### `codex exec`
 
@@ -204,7 +237,49 @@ want the default Codex behaviour.
 
 ## The response shape
 
-CLI providers return a normal `Response`, with three caveats:
+Read `toolReport` on both successful and failed responses. Reassembling
+`streamRequestWith` using `reassembleResponse` preserves the same facts.
+A consumer can apply both decisions to a single response.
+
+```haskell
+import Baikai
+import Control.Lens ((^.))
+import Data.Generics.Labels ()
+import Data.Text qualified as Text
+
+ordinary :: Response -> Bool
+ordinary r = case refusals (r ^. #toolReport) of
+  Reported (_ : _) -> False
+  Incomplete (_ : _) -> False
+  _ -> responseError r == Nothing
+    && not (Text.null (Text.strip (flattenAssistantText (r ^. #message . #content))))
+
+migration :: Response -> Bool
+migration r = ordinary r && case r ^. #toolReport of
+  ToolReport (Reported []) ClaudeSuccess -> True
+  ToolReport Unavailable CodexExecSuccess -> True
+  ToolReport (Reported []) ReviewedTurnSuccess -> True
+  _ -> False
+```
+
+The example uses `OverloadedLabels`. `Unavailable` means no report was
+available. `Incomplete` retains observations without certifying coverage.
+`Reported []` means the provider explicitly reported no refusals within
+its observable scope. Claude needs a successful terminal result and an
+explicit empty denial array for migration. A usable answer alone can pass
+`ordinary`. Plain exec can confirm a completed message and turn while
+remaining silent about hooks. An `ExecDeclinedItem` keeps whatever thread,
+turn and item IDs were present, with absent IDs encoded as JSON null.
+A failed command disqualifies an exec migration. In a checked app-server
+turn an ordinary nonzero command is distinct from a failed gate.
+
+Protect the explicit report as sensitive data. `RefusedTool` can carry a
+command or file path. A `BlockedHook` carries only native thread, turn
+and hook run IDs, and a `DeclinedItem` carries the item ID in the last
+position. The report stays outside model history, traces and call evidence.
+With Claude settings, failure summaries omit child diagnostics.
+
+The ordinary subprocess transports also return these fields.
 
 1. **`usage` carries whatever the tool reported.** Both CLIs do
    expose token counts, and baikai now carries them through:
@@ -259,7 +334,7 @@ EventStart   { partial = <empty AssistantMessage skeleton> }
 TextStart    { contentIndex = 0 }
 TextDelta    { contentIndex = 0, delta = "<entire response>" }
 TextEnd      { contentIndex = 0, content = "<entire response>" }
-EventDone    { reason = Stop, message = <full AssistantMessage> }
+EventDone    { reason = Stop, message = <full AssistantMessage>, toolReport = <observations> }
 ```
 
 Baikai waits for `claude -p` and `codex exec --json` to finish before
@@ -422,10 +497,10 @@ types compile:
    verbatim); leaving `thinking = Nothing` emits no effort flag.
    `Options.responseFormat` is forwarded when it is a `JsonSchema`
    (see [Structured output](#structured-output)). And
-   `Options.evidence` is honoured: setting it gets you a
-   `ModelCallEvidence` record for the subprocess call, described in
-   [Model-Call Evidence](model-call-evidence.md). Every other field can
-   be left at `emptyOptions`.
+   `Options.evidence` requests a `ModelCallEvidence` record for
+   `claude -p` and `codex exec`, as described in
+   [Model-Call Evidence](model-call-evidence.md). Reviewed Codex
+   turns have no such record. Every other field can be left at `emptyOptions`.
 
 For batch Codex, use a CLI model with `api = OpenAICompletionsCli` and
 `modelId = "gpt-6.3-astra"`, then set `Options.thinking` to

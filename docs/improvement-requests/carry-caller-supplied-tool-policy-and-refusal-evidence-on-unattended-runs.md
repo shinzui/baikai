@@ -6,9 +6,9 @@ description: >-
   settings file, Codex hooks and rules) through a typed field, and report the tool calls the
   provider refused, so consumers stop rendering vendor policy flags and parsing vendor
   refusal output themselves.
-timestamp: 2026-11-23T14:30:00Z
+timestamp: 2026-12-27T05:18:48Z
 requestId: IR-14
-status: in-progress
+status: completed
 origin: mori://shinzui/seihou
 ---
 
@@ -16,14 +16,30 @@ origin: mori://shinzui/seihou
 
 ## Status
 
-The Baikai source tree has a native standalone review command, a policy-bearing
-unattended command and a scoped batch completion API for reviewed Codex hooks.
-The local Codex 0.171.0 fixture exercises first-use confirmation, a repeated
-denial, changed-policy rejection and a command exiting 7. Claude adoption and
-publication of the provider API remain open.
-[Consumer plan](mori://shinzui/seihou/plans/127-let-callers-supply-tool-policy-for-batch-blueprint-runs-and-migrations)
+[Plan 110](../plans/110-carry-caller-tool-policy-and-refusal-evidence-through-unattended-and-batch-runs.md)
+completed the source changes. The following checks cover the six acceptance criteria.
 
-## Context
+1. Claude argv tests preserve the named settings path and each grant. The Codex 0.180.0
+   loopback probe confirmed native review, blocking and rejection of a changed declaration
+   before a model request on unattended, stock direct, streaming and scoped calls.
+2. Launch markers stayed absent on provider mismatch, denied authority and raw settings.
+   Errors identify the provider and input.
+3. Recorded Claude output preserved Bash commands and Write paths alongside answers.
+   Reviewed Codex returned the thread, turn and hook run IDs. A timeout or broken
+   stream retained the block with incomplete coverage.
+4. The codecs and replay tests distinguish `Unavailable`, `Incomplete` and `Reported []`.
+   Plain exec declines retain just the IDs supplied by Codex.
+5. `cabal run baikai-smoke:exe:tool-policy-probe -- consumer` passed using stock providers.
+   Both rules reject refusals. Only the ordinary rule accepts a usable Claude answer
+   with no denial field. Clean successes retain usage and session observations.
+6. [CLI Providers](../user/cli-providers.md) and [Unattended Agent Runs](../user/unattended-agent-runs.md)
+   cover permissions, review, partial observations and the limits of attribution.
+
+Coordinated major versions, dependency bounds and package publication remain open.
+[Consumer rollout](mori://shinzui/seihou/plans/127-let-callers-supply-tool-policy-for-batch-blueprint-runs-and-migrations)
+is separate. No downstream adoption is claimed.
+
+## Context at the time of the request
 
 An orchestrator that already approves commands wants to give an unattended run its own gate.
 `mori://shinzui/shikigami` approves each command through a Claude `PreToolUse` hook and writes
@@ -37,8 +53,8 @@ take policy only as raw `extraArgs`. Their responses carry the assistant text an
 provider said about refusals. Claude Code lists refused tool calls in the `permission_denials`
 array of its JSON result. Baikai reads `result` and `is_error` and discards that array. Seihou
 therefore registers its own adapter in place of the stock provider, runs `claude` and `codex`
-itself, and parses their output. `registerValidatedCli` in Seihou's
-`seihou-cli/src/Seihou/CLI/AgentCompletion.hs` is that adapter. It costs the run its usage
+itself, and parses their output. `registerValidatedCli` in
+[the consumer package](mori://shinzui/seihou/packages/seihou-cli) is that adapter. It costs the run its usage
 figures and the subprocess evidence Baikai would have recorded.
 
 The unattended-run surface, `Baikai.Agent` with the renderers `Baikai.Provider.Claude.Agent`
@@ -87,7 +103,7 @@ From this checkout on POSIX, run the following with Python 3 and Codex on PATH. 
 uses the installed app-server, a loopback Responses fixture, two temporary configurations
 and a disposable workspace. It needs no account or live model. The positive fixture contains
 a pre-existing review of a fixed, literal deny handler. It exercises enforcement after review.
-Operator enrollment through the normal Baikai interface remains an open deliverable.
+Pass `--baikai` and `--batch-probe` as shown in plan 110 to include operator enrollment and batch checks.
 
 ```bash
 python3 scripts/probe-codex-hook-policy.py
@@ -188,12 +204,10 @@ file digests in it stay in Seihou.
 It does not ask for a way to load a Codex rules file for one run if Codex itself offers none.
 That would be a request to Codex.
 
-## Related observation
+## Grant boundaries
 
-`allowedToolArgs` in `Baikai.Provider.Claude.Agent` joins tool grants with commas into one
-`--allowedTools` value. Seihou now passes
-one argument per grant and verified a rule containing a comma with Claude 2.1.330.
-Preserve the same argument boundaries when adopting the shared path.
+Both Claude launch paths now pass each grant as a separate argument after
+`--allowedTools`. Tests include a rule containing a comma.
 
 ## References
 

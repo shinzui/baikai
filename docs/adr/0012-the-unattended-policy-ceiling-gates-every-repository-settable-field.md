@@ -141,3 +141,16 @@ The related record [0005](0005-what-baikai-deliberately-does-not-do.md)
 still holds and bounds this one: the ceiling is the operator's policy
 about a run baikai spawns, not baikai's judgement about what anyone
 should be allowed to do.
+
+### Invocation policy files (2026-12-26)
+
+Only the operator or embedding application can select an invocation file.
+A separate permission controls each provider. Claude settings can run hooks,
+so the operator must opt in even when raw arguments are enabled. Reserve
+`--settings` for the typed input and retain the named file's directory when
+making its path absolute. Reviewed Codex hooks remain enabled by default.
+Every run must verify the exact synchronous declarations on the thread
+that will start the turn. Only standalone review can change trust.
+
+[ADR 0034](0034-tool-refusals-are-independent-of-completion.md) describes
+the resulting observations and their limits.

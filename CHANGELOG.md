@@ -9,6 +9,23 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Changed (breaking)
 
+- `claudeCliCommand`, `codexCliCommand` and `codexCliCommandWith` now return
+  `Either AgentRenderError (FilePath, [String])`. Handle rejection before
+  destructuring the pair. Use the stock provider for reviewed Codex jobs.
+- Replace raw Claude `--settings` with `policyInput = Just (ClaudeSettingsFile file)`
+  and opt into `allowClaudeSettings` in `policyPermissions`. Use typed
+  `allowedTools` for separate grants. The unattended CLI accepts
+  `--claude-settings FILE` with `policy.allow-claude-settings #true`.
+  Reviewed Codex hooks remain enabled by default and require native review.
+  Raw settings and the hook trust bypass are refused.
+- Start from `defaultClaudeCliConfig`, `defaultCodexCliConfig`, `agentSafety`
+  and `defaultAgentCeiling` for the new fields. `Response`, `TerminalPayload`,
+  `AgentRunResult` and `AgentTimedOut` gain `toolReport`. Prefer `emptyResponse`,
+  `doneTerminal`, `errorTerminal` and `agentRunResult` or initialize explicitly
+  with `emptyToolReport`. Older response and event JSON remains readable.
+  Use `completeReviewedCodexCliDetailed` for partial evidence on failure.
+  Major releases and coordinated bounds for core, both adapters and the
+  agent package are pending.
 - `ToolResult` and `ToolResultPayload` gain a strict `progress :: ToolProgress`
   field (`ToolFinished` or `ToolRunning`). Code that builds either record with
   record syntax must set it; the smart constructors set `ToolFinished`. JSON

@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-27
+* **Update**: [CLI Providers](cli-providers.md) and [Unattended Agent Runs](unattended-agent-runs.md) explain per-call permissions, native review, refusal evidence and migration checks.
+
 ## 2026-12-26
 * **Update**: [Models & Providers](models-and-providers.md) covers Claude Opus 5.6 and Sonnet 5.6, `schema_enforcement_failed` errors, the refusal of `JsonObject` on Claude Messages, and long-context rates for GPT-5.5 and GPT-5.4. [Tools](tools.md) lists the new models for asynchronous tool results.
 

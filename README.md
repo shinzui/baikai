@@ -99,6 +99,15 @@ flow regardless of which provider is on the other side.
 - **Custom providers.** Register your own handler under a `Custom` tag
   for any API baikai doesn't ship.
 
+### Caller policy and tool reports (unreleased)
+
+For one [unattended run](docs/user/unattended-agent-runs.md#pass-a-claude-settings-file-for-one-run)
+use `--claude-settings FILE` with operator permission or `--codex-hooks FILE`
+after native review. [Batch providers](docs/user/cli-providers.md#invocation-policy-and-tool-reports)
+accept the same typed inputs. Check `toolReport` even on success. An answer
+can coexist with a denied write. Protect reported commands and paths as
+sensitive data. The caller owns acceptance, retries and receipts.
+
 ### Codex hook evidence
 
 Codex app-server clients can use the source version of

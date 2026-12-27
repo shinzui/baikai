@@ -18,9 +18,13 @@ interface:
   - Baikai.Provider.Claude.Cli
   - Baikai.Provider.OpenAI.Cli
   - Baikai.Provider.Cli.Internal
+  - Baikai.ToolPolicy
 requires:
   - CAP-1
 evidence:
+  - kind: test
+    resource: baikai-smoke/tool-policy/Consumer.hs
+    proves: "The public response supports ordinary and migration decisions for both providers, including process failures and sparse refusal evidence."
   - kind: test
     resource: baikai/test/CliInternalSpec.hs
     proves: "The shared subprocess helpers against trimmed recordings of real claude 2.1.222 and codex-cli 0.146.0 output, so the parsers are pinned to the exact field spellings and nesting those versions emit."
@@ -51,7 +55,7 @@ evidence:
   - kind: module
     resource: baikai/src/Baikai/Provider/Cli/Internal.hs
     proves: "The shared subprocess vocabulary: ClaudeCliReport, CodexRunReport, the structured-output parsers, and the cached ExecutableIdentity probe."
-timestamp: "2026-11-14T00:03:06Z"
+timestamp: "2026-12-27T05:16:17Z"
 reviews:
   - kind: model
     reviewer: codex-cli
@@ -89,7 +93,7 @@ reviews:
 
 `Baikai.Provider.Claude.Cli` and `Baikai.Provider.OpenAI.Cli` register handlers
 for the `AnthropicMessagesCli` and `OpenAICompletionsCli` tags. Dispatching to
-one of those tags spawns `claude -p` or `codex exec` as a subprocess and returns
+the default configurations spawns `claude -p` or `codex exec` as a subprocess and returns
 its answer as an ordinary `Response`. The value is billing, not features: a
 program that pays a flat-rate subscription runs the same code as one paying per
 token.
@@ -108,13 +112,27 @@ to both.
 This builds on [CAP-1 — provider-neutral model calls with registry
 dispatch](unified-provider-calls.md).
 
+On unreleased source, configure policy per call with a fresh registry.
+The following Claude example opts into a trusted file and sends two grants.
+Use `response ^. #toolReport` on both success and error. The stock Codex
+provider uses [reviewed hooks](reviewed-codex-batch-hooks.md) when given a
+`CodexHooksFile`. Plain exec can report a decline with only some native IDs.
+Silence cannot certify hook coverage. See the
+[acceptance examples](../user/cli-providers.md#the-response-shape).
+
 ## Shape
 
 ```haskell
 import Baikai.Provider.Claude.Cli qualified as ClaudeCli
 
-ClaudeCli.register
-completeRequest modelWithCliTag ctx opts -- spawns `claude -p`
+let cfg =
+      ClaudeCli.defaultClaudeCliConfig
+        { ClaudeCli.policyInput = Just (ClaudeSettingsFile "/private/job settings.json"),
+          ClaudeCli.policyPermissions = defaultPolicyPermissions {allowClaudeSettings = True},
+          ClaudeCli.allowedTools = ["Read", "Bash(echo a,b)"]
+        }
+reg <- newProviderRegistryFrom [ClaudeCli.claudeCliProvider cfg]
+completeRequestWith reg modelWithCliTag ctx opts
 ```
 
 ## Limits

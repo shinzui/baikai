@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-27
+* **Update**: [IR-14](carry-caller-supplied-tool-policy-and-refusal-evidence-on-unattended-runs.md) completed its six source checks in plan 110. Package releases and consumer rollout remain open.
+
 ## 2026-11-30
 
 * [IR-2](ship-the-mcp-client-tool-and-authentication-contracts.md) now targets modern remote MCP and names the consumer that still needs it. Its release gate remains open.

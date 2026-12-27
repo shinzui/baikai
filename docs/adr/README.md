@@ -47,3 +47,4 @@ bundle.
 | [0031](0031-remote-mcp-connections-are-local-client-handles.md) | Remote MCP connections are local client handles | accepted |
 | [0032](0032-mcp-output-contracts-use-a-bounded-in-package-validator.md) | MCP output contracts use a bounded in-package validator | accepted |
 | [0033](0033-the-claude-adapter-sends-one-pinned-anthropic-api-version.md) | The Claude adapter sends one pinned Anthropic API version and follows that version's request rules | accepted |
+| [0034](0034-tool-refusals-are-independent-of-completion.md) | Tool refusals and successful completion are independent observations | accepted |

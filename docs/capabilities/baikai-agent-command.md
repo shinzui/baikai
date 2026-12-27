@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T05:16:17Z"
 title: "The baikai agent command and layered KDL job configuration"
 type: Capability
 description: "Give a shell script one stable command — printf '%s' \"$prompt\" | baikai agent run <job> --prompt-stdin — and move the choice of Claude Code or Codex, its permissions, paths, and limits into KDL configuration resolved across five layers, with the operator's safety ceiling read from the operator's own file and nowhere else."
@@ -32,13 +33,13 @@ evidence:
     proves: "The built executable rather than the test binary: it reports the threaded runtime, and `baikai agent run` against a stub agent that ignores INT and TERM exits 75 within the grace periods, leaves no process of the group alive, reports the output drained before the kill, and writes its result as UTF-8 under LANG=C."
   - kind: guide
     resource: docs/user/unattended-agent-runs.md
-    proves: "The three commands with their flags, exit codes, and stream discipline; the KDL job format and layer precedence; the operator ceiling and redaction; and a before-and-after migration of a script that embeds provider flags today."
+    proves: "The agent commands with their flags, exit codes, and stream discipline; the KDL job format and layer precedence; the operator ceiling and redaction; and a before-and-after migration of a script that embeds provider flags today."
 ---
 
 # The baikai agent command and layered KDL job configuration
 
-`cabal install baikai-agent` puts a `baikai` binary on `PATH` with three
-subcommands. The point is to get provider flags out of shell scripts: the script
+`cabal install baikai-agent` puts a `baikai` binary on `PATH` with four
+agent subcommands. The point is to get provider flags out of shell scripts: the script
 invokes one stable command and the choice of Claude Code or Codex lives in a
 configuration file.
 
@@ -76,6 +77,13 @@ start, 75 timeout, 77 policy refusal, 78 configuration.
 
 This builds on [CAP-17 — unattended coding-agent runs](unattended-agent-runs.md),
 which supplies the vocabulary, the ceiling algebra, and the runner it drives.
+
+The unreleased `run` command accepts one of `--claude-settings FILE` or
+`--codex-hooks FILE`. The operator controls `policy.allow-claude-settings`
+(default false) and `policy.allow-codex-hooks` (default true). Use
+`output "capture"` and `output-format "json"` for Claude, then `--json`
+for the envelope. Read `toolReport` independently of exit status.
+The [review command](reviewed-codex-agent-hooks.md) is a separate interactive step.
 
 ## Shape
 

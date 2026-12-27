@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T05:16:17Z"
 type: Runbook
 title: Unattended Agent Runs
 description: Configure, inspect, and run unattended coding-agent jobs safely.
@@ -51,9 +52,11 @@ Inside this repository the package name `baikai` and the executable name
 ```text
 baikai agent run <job>  [--prompt-stdin | --prompt-file PATH | --prompt TEXT]
                         [--set KEY=VALUE ...] [--config PATH] [--user-config PATH] [--json]
+                        [--claude-settings FILE | --codex-hooks FILE]
                         [--run-id TEXT] [--evidence-file PATH] [--require-evidence STRENGTH]
 baikai agent show <job> [--set KEY=VALUE ...] [--config PATH] [--user-config PATH] [--json]
 baikai agent list       [--config PATH] [--user-config PATH] [--json]
+baikai agent review-codex-hooks FILE
 ```
 
 `--config` names the repository-scope document and `--user-config` the
@@ -120,6 +123,8 @@ effective configuration
 policy ceiling, from built-in default (no operator configuration file)
   max-capability       edit-workspace
   allow-provider-args  false
+  allow-claude-settings  false
+  allow-codex-hooks  true
   allowed-providers    claude, codex
   allowed-tools        (none beyond the capability)
   max-timeout          unlimited
@@ -146,12 +151,64 @@ Then run it:
 printf 'reconcile the grammar with the lexer' | baikai agent run reconcile --prompt-stdin
 ```
 
+### Pass a Claude settings file for one run
+
+On unreleased source, enable trusted settings in your operator file outside
+the checkout. They can run arbitrary hooks and allow or deny tool calls.
+The path belongs to the invocation. Job configuration, environment and
+`--set` cannot select it. Neither full access nor raw argument permission
+enables this input.
+
+```kdl
+policy {
+  allow-claude-settings #true
+}
+```
+
+In `.baikai/agents.kdl`, configure the child to emit JSON and capture it.
+
+```kdl
+jobs {
+  reconcile {
+    provider "claude"
+    working-dir "."
+    output "capture"
+    output-format "json"
+    safety { capability "edit-workspace" }
+  }
+}
+```
+
+```bash
+baikai agent run reconcile --prompt "Reconcile the grammar" \
+  --claude-settings "../private/job settings.json" --json
+```
+
+The outer `--json` selects the Baikai envelope. Only `output-format "json"`
+asks Claude for structured output. Baikai resolves the named path from
+the caller's directory before entering the job directory. It preserves
+the file's parent and symlinks so relative rules keep their meaning.
+Raw `--settings` is refused, including `--settings=FILE`. Supply at most
+one provider file and match the job's provider. Policy refusals exit 77
+before launch.
+
+Inspect `toolReport.refusals.tag` even on exit zero. `Reported` includes
+an ordered `contents` array. A `RefusedTool` may identify a command or
+file path. `Unavailable` means there is no report and `Incomplete` can still
+contain refusals. `toolReport.completion` is independent. Claude migration
+proof needs `ClaudeSuccess` and `Reported` with empty `contents`. Captured
+text, invalid JSON or truncation cannot establish this. Keep paths, commands,
+raw output and tee destinations private. Failure evidence with settings uses
+a fixed diagnostic, while captured stdout and stderr retain the original
+bytes up to the configured limits. The caller owns receipts and file digests.
+
 ### Use reviewed Codex hooks
 
 This workflow is available starting in `baikai-agent 0.3.0.0`.
 
-From the workspace where a Codex job will run, review the native hooks file once,
-then pass it on each invocation.
+Set `provider "codex"` on the `reconcile` job for this example. In its
+working directory, review the native hooks file once and pass it on each
+invocation.
 
 ```bash
 baikai agent review-codex-hooks ./caller-hooks.json
@@ -161,16 +218,31 @@ baikai agent run reconcile --prompt "Reconcile the grammar" --codex-hooks ./call
 The file uses Codex's native JSON format and must contain synchronous
 `PreToolUse` command handlers. The review prints each declaration and requires
 terminal confirmation. Codex associates the review with the normalized declaration.
-Keep any scripts the handler invokes under your control. Changed declarations
-require another review.
+Review covers the declaration only. Protect the contents of referenced
+scripts separately. The operator can disable this workflow with
+`policy { allow-codex-hooks #false }`. With the default permission each
+run still checks the exact active inventory before sending a prompt.
+An untrusted or changed declaration exits 77. Review it again in the job
+workspace. Ordinary runs cannot grant trust. A synchronous gate can block
+a command but cannot approve it. A Codex allow rule could expand sandbox
+authority and is outside this interface.
 
-Each run checks the effective hook inventory before sending a prompt. Under
-`--json`, `blockedHooks` lists the native thread, turn and hook run IDs for
-reported denials. An empty list means the completed turn reported no denials.
-Codex 0.171.0 does not give this event a command or tool-call ID. An incomplete
-turn or failed gate returns an error. An ordinary command exit is separate from
-a provider refusal. The reviewed transport uses one thread for attributed
-evidence and disables delegation. Use `--json` for this evidence.
+A reviewed run uses a single ephemeral thread with delegation disabled.
+Omit model-call evidence options. With `--json`, inspect `toolReport` and
+the compatibility field `blockedHooks`. The latter contains thread, turn
+and opaque hook run IDs. Codex 0.180.0 supplies no command or path for
+those IDs. `toolReport.refusals` also includes declined command and file
+items. A completed checked turn can have `ReviewedTurnSuccess` and blocks
+together. An ordinary command that ran and exited 7 is distinct from a
+gate failure.
+
+After exit 75 (job deadline) or 77 (broken stream or gate failure), look
+for `Incomplete` with `Unconfirmed`. Both JSON fields retain matched
+blocks, including those observed before a timeout. Inspect the workspace
+before starting a fresh job. Plain `codex exec` can omit hook events
+altogether. It reports explicit declines with optional IDs and never
+certifies an empty set of hook blocks. See the
+[consumer rules](cli-providers.md#the-response-shape).
 
 ### `baikai agent list`
 
@@ -591,6 +663,8 @@ repository file cannot: set the **policy ceiling**.
 policy {
   max-capability      "edit-workspace"   // read-only | edit-workspace | full-access
   allow-provider-args #false
+  allow-claude-settings #false
+  allow-codex-hooks #true
   allowed-providers   "claude" "codex"
   allowed-tools       "Bash" "Skill"     // grants beyond the capability; default none
   max-timeout         "2h"               // duration or "unlimited"; default unlimited
@@ -730,6 +804,7 @@ The default ceiling permits **read-only** and **edit-workspace** capability
 and refuses **full-access**; refuses raw provider arguments; permits both
 providers; grants no tool beyond what the capability implies; permits an
 untimed run; and bounds each captured stream at 67108864 bytes (64 MiB).
+It permits reviewed Codex hooks and refuses Claude settings by default.
 
 That default is what makes a job that changes files work on a fresh machine
 with no out-of-band setup step, while the things that can widen authority
@@ -877,7 +952,7 @@ Codex:
 | `edit-workspace`   | `--sandbox workspace-write`     |
 | `full-access`      | `--sandbox danger-full-access`  |
 
-Every Codex run also gets `exec` and `--cd <working-dir>`, plus
+A plain Codex run also gets `exec` and `--cd <working-dir>`, plus
 `--skip-git-repo-check` and `--ephemeral` unless the renderer turns them off.
 
 Three cross-provider facts matter more than the tables:
@@ -986,9 +1061,9 @@ Reading the translation piece by piece:
 - `--permission-mode acceptEdits` becomes `capability "edit-workspace"`, which
   is the provider-neutral spelling of the same authority. Change `provider` to
   `"codex"` and it renders `--sandbox workspace-write` instead.
-- `--allowedTools Read Write …` becomes `allowed-tools`, and Baikai joins the
-  names with commas into one argument rather than passing them separately,
-  because the flag is variadic and separate values can absorb a following flag.
+- `--allowedTools Read Write …` becomes `allowed-tools`. Baikai sends one
+  `--allowedTools` followed by a separate argument per grant. A pattern such
+  as `Bash(echo a,b)` stays intact.
   Six of those eight names are implied by `edit-workspace` and need nothing
   further. `Bash` and `Skill` are not, because they are **grants** — a grant
   pre-approves a tool the permission mode would otherwise have raised a request
@@ -1022,6 +1097,15 @@ flag, and leaving it in is refused rather than silently ignored. See
 [What a capability becomes](#what-a-capability-becomes).
 
 ## Using it from Haskell
+
+For a policy-bearing request, set `AgentSafety.policyInput` before checking
+`applyAgentCeiling`. Validate raw flags with `checkRawArgs` and resolve the
+file with `resolvePolicyInput provider permissions selected` from `Baikai.Agent`.
+Use the returned absolute input with `claudeAgentCommand`. For a hooks file,
+call `Baikai.Provider.OpenAI.Agent.runCodexAgentWithPolicy` with the ceiling,
+configuration and request. It checks the file and applies the deadline itself.
+Read `toolReport` on both `AgentRunResult` and `AgentTimedOut`. These facts
+are available independently of optional model-call evidence.
 
 The configuration layer lives in `Baikai.Agent.Config` in the `baikai-agent`
 package:
@@ -1069,15 +1153,16 @@ concatenates its answer with `ceilingViolations` and reports one refusal naming
 everything at once. That is what the command surface does:
 
 ```haskell
-case repositoryScopeViolations paths report jobName job
-       <> ceilingViolations ceiling request of
+scope <- repositoryScopeViolations paths report jobName job
+case scope <> ceilingViolations ceiling request of
   []         -> proceed
   violations -> refuse (CeilingRejected violations)
 ```
 
-Turning a resolved job into something that runs takes two more steps: render it
-to an argument vector with `claudeAgentCommand` or `codexAgentCommand`, and
-spawn it with `runAgentCommand` from `Baikai.Agent.Run`. See
+For Claude or plain Codex, render the command with `claudeAgentCommand`
+or `codexAgentCommand` and spawn it with `runAgentCommand` from
+`Baikai.Agent.Run`. A `CodexHooksFile` selects `runCodexAgentWithPolicy`
+before command rendering. See
 `docs/user/interactive-launches.md` for the vocabulary those share.
 
 The `baikai` executable is itself a thin wrapper over `Baikai.Agent.Cli`, whose
@@ -1097,8 +1182,8 @@ renderJobCommand ::
 ```
 
 `runAgentCli` discovers the two configuration files; `runAgentCliWithPaths`
-takes them explicitly, which is what a test wants. `renderJobCommand` is the
-single point in the codebase that knows both providers.
+takes them explicitly, which is what a test wants. `renderJobCommand` selects
+the renderer for a plain subprocess.
 
 The translation half of that pair describes what the job's reasoning effort
 became on the chosen provider's command line. It travels alongside the command

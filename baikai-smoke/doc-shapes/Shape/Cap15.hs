@@ -8,6 +8,13 @@ import Shape.Fixtures (ctx, modelWithCliTag, opts)
 shape :: IO Response
 shape = do
   -- BEGIN CAP-15
-  ClaudeCli.register
-  completeRequest modelWithCliTag ctx opts -- spawns `claude -p`
-  -- END CAP-15
+  let cfg =
+        ClaudeCli.defaultClaudeCliConfig
+          { ClaudeCli.policyInput = Just (ClaudeSettingsFile "/private/job settings.json"),
+            ClaudeCli.policyPermissions = defaultPolicyPermissions {allowClaudeSettings = True},
+            ClaudeCli.allowedTools = ["Read", "Bash(echo a,b)"]
+          }
+  reg <- newProviderRegistryFrom [ClaudeCli.claudeCliProvider cfg]
+  completeRequestWith reg modelWithCliTag ctx opts
+
+-- END CAP-15

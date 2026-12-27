@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T05:16:17Z"
 title: "Reviewed Codex hooks for unattended jobs"
 type: Capability
 description: "Review a native Codex PreToolUse configuration and collect reported denials in the JSON result of an unattended job."
@@ -14,6 +15,9 @@ packages: [baikai-agent, baikai-openai]
 interface: [Baikai.Agent.Cli]
 requires: [CAP-18, CAP-34]
 evidence:
+  - kind: test
+    resource: scripts/probe-codex-hook-policy.py
+    proves: "Native review and rejection before model traffic, thread isolation, cancellation and explicit retry against a local model fixture."
   - kind: module
     resource: baikai-agent/src/Baikai/Agent/Cli.hs
     proves: "The review command, invocation-only hook selection, and serialization of the reported blocked hooks."
@@ -33,3 +37,11 @@ thread's inventory before sending the prompt. The JSON result's
 `blockedHooks` field carries reported denials with thread, turn, and hook run IDs.
 
 Review again when the declarations change.
+
+On unreleased source, `policy.allow-codex-hooks` controls availability and
+defaults to true. Review binds the handler declaration, leaving script
+contents under the caller's control. A hook can block a command and cannot
+approve it. On a deadline (75) or broken stream (77), `blockedHooks` and
+`toolReport.refusals` retain validated blocks. Expect `Incomplete` and
+`Unconfirmed`. Inspect the workspace before an explicit retry. No command
+or file name can be inferred from an opaque hook ID.

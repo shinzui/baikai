@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-27
+* **Update**: CAP-15, CAP-17, CAP-18, CAP-34 and CAP-35 describe typed policy inputs, checked commands and refusal reports on successful and interrupted calls. The changes are unreleased.
+
 ## 2026-12-26
 * **Update**: CAP-5: Claude Messages refuses `JsonObject` locally, because the API rejects a schema without `additionalProperties: false`, and reports `schema_enforcement_failed` as a `DecodeFailure`. Live evidence is in `docs/validation/plan-109/smoke.md`. Unreleased; the since value is unchanged.
 

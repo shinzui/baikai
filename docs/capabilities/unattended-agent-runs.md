@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T05:16:17Z"
 title: "Unattended coding-agent runs"
 type: Capability
 description: "Run Claude Code or Codex with no terminal and no human from Haskell: a provider-neutral capability profile, a pure operator ceiling that refuses an over-broad request instead of quietly weakening it, and a runner that delivers the prompt on stdin, bounds captured output, and on timeout interrupts, terminates, then kills the whole process group while keeping what it drained."
@@ -26,7 +27,7 @@ evidence:
     proves: "The pure policy algebra: the default ceiling accepts read-only and edit-workspace unchanged, refuses each closed channel with the exact violation, reports every violation for a request that breaks several rules, treats an empty allowedProviders list as permitting no provider, bounds tool grants against the capability's implied set plus the operator allow-list with exact matching, refuses a timeout above a finite maximum and one absent under it, refuses an unlimited output capture under the default maximum, and never clamps — violation text names both the requested and the permitted value."
   - kind: test
     resource: baikai-agent/test/ConfigTests.hs
-    proves: "The provenance-dependent half of the ceiling: a repository file cannot set executable or a non-empty extra-dirs, a repository working-dir must resolve inside the repository root after following symbolic links, the operator file may set all three, no environment variable names the executable, the three policy keys load, an operator file inside the repository is refused with no ceiling established, and an unrecognised key under policy is an error."
+    proves: "The provenance-dependent half of the ceiling: a repository file cannot set executable or a non-empty extra-dirs, a repository working-dir must resolve inside the repository root after following symbolic links, the operator file may set all three, no environment variable names the executable, the operator policy keys load, an operator file inside the repository is refused with no ceiling established, and an unrecognised key under policy is an error."
   - kind: test
     resource: baikai-agent/test/Main.hs
     proves: "The runner against real subprocesses: the prompt is delivered on stdin, stdout and stderr stay separate, a non-zero exit is a successful run carrying that code, a missing working directory and unset declared variables are caught before any spawn, output truncates at the byte limit, inherit mode captures nothing, a timeout terminates the process group including grandchildren, a child that ignores INT and TERM is killed within the grace periods, a timed-out run reports the bytes it drained before the kill, and a pipe held open from outside the group is interrupted rather than waited on."
@@ -35,7 +36,7 @@ evidence:
     proves: "The built executable rather than the test binary: it reports the threaded runtime, and `baikai agent run` against a stub agent that ignores INT and TERM exits 75 within the grace periods, leaves no process of the group alive, reports the output drained before the kill, and writes its result as UTF-8 under LANG=C."
   - kind: test
     resource: baikai-claude/test/Main.hs
-    proves: "claudeAgentCommand's rendering: capability profile onto --permission-mode, one joined --allowedTools, repeated --add-dir, always -p, --output-format json only when the request asks for it, and a prompt that appears nowhere in the argument vector even when it starts with a dash."
+    proves: "claudeAgentCommand's rendering: capability profile onto --permission-mode, one --allowedTools with a separate argument per grant, repeated --add-dir, always -p, --output-format json only when the request asks for it, and a prompt that appears nowhere in the argument vector even when it starts with a dash."
   - kind: test
     resource: baikai-openai/test/Main.hs
     proves: "codexAgentCommand's rendering, --json only when the request asks for it, and that a request carrying tool grants is refused with UnsupportedToolRestriction rather than run without them."
@@ -102,6 +103,15 @@ a field on the result, because the run that most needs a record is the one that
 produced no result: a timeout reports `Left (RunTimedOut …)`, and a record
 hanging off the `Right` would be unreachable exactly there. See
 [CAP-19 — verifiable model-call evidence](model-call-evidence.md).
+
+On unreleased source, set `AgentSafety.policyInput` only at invocation.
+`AgentCeiling.policyPermissions` defaults to rejecting `ClaudeSettingsFile`
+and permitting `CodexHooksFile` subject to native review. Apply the ceiling,
+check raw arguments and call `resolvePolicyInput` before rendering Claude.
+Use `runCodexAgentWithPolicy` for a reviewed job. Plain command builders
+refuse reviewed input. A JSON capture carries `toolReport` on the result
+or timeout even when model-call logging is off. See the
+[runbook](../user/unattended-agent-runs.md#pass-a-claude-settings-file-for-one-run).
 
 ## Shape
 

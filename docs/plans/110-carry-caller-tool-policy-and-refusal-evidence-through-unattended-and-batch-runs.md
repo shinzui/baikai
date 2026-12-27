@@ -49,7 +49,7 @@ The goal is to finish [IR-14](../improvement-requests/carry-caller-supplied-tool
 - [x] Milestone 1 (2026-12-26). Verified Claude denials, partial capture recovery, usage, optional evidence, stream replay and old JSON with GHC 9.12.4. The four offline suites passed (895 core, 563 Claude, 379 OpenAI, 120 agent). The baseline loopback probe passed on Codex 0.180.0.
 - [x] Milestone 2 (2026-12-26). Verified typed, ceiling-checked invocation inputs and checked builders. Offline core and adapter suites passed. Agent tests passed after correcting the operator fixture location and rerunning the launch-marker and redaction cases. Exact grants, separate paths and exit-7 diagnostics are covered.
 - [x] Milestone 3 (2026-12-26). All four offline suites passed (896 core, 565 Claude, 380 OpenAI, 125 agent). Codex 0.180.0 passed the loopback probe on CLI, stock direct, streaming and scoped paths, including trust bytes, changed declarations, concurrent attribution, process cleanup and fresh retries. Binary replay retained a block on exits 75 and 77. Plain declines retained partial IDs.
-- [ ] Milestone 4. A consumer using only public Baikai interfaces can enforce both batch and migration rules. User guides, compatibility notes and IR-14 evidence match the tested behavior.
+- [x] Milestone 4 (2026-12-26). The public consumer passed for Claude, plain exec and reviewed Codex. On GHC 9.12.4 all 1,966 offline tests and the workspace build passed. Codex 0.180.0 passed the final loopback rerun. The documentation suite matched 30 Haskell blocks and resolved one KDL block, with four skips. GHCi checked both guide examples. IR-14, migration notes and the three validated bundles record source behavior and pending release work.
 
 
 ## Surprises & Discoveries
@@ -69,11 +69,39 @@ On 2026-12-26, reserve Claude settings for the typed input on both surfaces. Eve
 
 On 2026-12-26, keep all three IDs mandatory for reviewed Codex events. Give plain exec declines a separate representation so missing IDs never erase a refusal or weaken reviewed event matching.
 
+On 2026-12-26, keep the legacy reviewed projections conservative. Their return type can represent hook blocks but cannot describe a declined item. They continue to return an error on a decline. The detailed API and stock responses preserve both the answer and the decline.
+
 
 ## Outcomes & Retrospective
 
+[IR-14](../improvement-requests/carry-caller-supplied-tool-policy-and-refusal-evidence-on-unattended-runs.md) now links all six source acceptance criteria to their checks. The key distinction was visible in both fixtures. Claude could omit the denial field while still supplying an answer, and Codex could block a command while completing the turn. The consumer made both decisions from public response fields without parsing either vendor's output.
+
+The strong checks run independently of answer selection. A malformed reviewed item after a matched block leaves that block visible on failure. A new plain exec turn cannot borrow an earlier turn's answer for migration. The binary tests also distinguish private raw diagnostics from sanitized evidence.
+
+The workspace built with tests enabled. GHCi 9.12.4 in `baikai-smoke:doc-shapes` resolved the new fields and compiled the two guide examples. Excerpts with record context and line wrapping elided follow.
+
+```text
+ghci> :info Baikai.ToolPolicy.ToolReport
+data Baikai.ToolPolicy.ToolReport = Baikai.ToolPolicy.ToolReport
+  { Baikai.ToolPolicy.refusals :: !Baikai.ToolPolicy.RefusalReport,
+    Baikai.ToolPolicy.completion :: !Baikai.ToolPolicy.CompletionReport }
+ghci> :info Baikai.Response.toolReport
+Baikai.Response.toolReport :: !Baikai.ToolPolicy.ToolReport
+ghci> :info Baikai.Agent.policyInput
+Baikai.Agent.policyInput :: !(Maybe Baikai.ToolPolicy.AgentPolicyInput)
+ghci> :t runClaude
+runClaude :: FilePath -> Model -> Context -> Options -> IO Response
+ghci> :t ordinary
+ordinary :: Response -> Bool
+ghci> :t migration
+migration :: Response -> Bool
+```
+
+[ADR 0012](../adr/0012-the-unattended-policy-ceiling-gates-every-repository-settable-field.md) records file authority and [ADR 0034](../adr/0034-tool-refusals-are-independent-of-completion.md) records the separation of observations. The friction-log query returned no entries needing triage. Major versions, coordinated package bounds, publication and downstream migration remain separate release work. No live model calls were needed.
 
 ## Context and Orientation
+
+The following describes the baseline before implementation.
 
 An unattended job lets a program edit a working tree. A batch completion returns an assistant answer. Both start local programs. A provider is the Baikai adapter for one of those programs. This work leaves interactive terminals and HTTP providers alone. The original unattended work in [plan 50](50-ship-the-baikai-agent-cli-and-prove-the-unattended-fixture.md) and the authority checks in [plan 63](63-close-the-unattended-run-policy-ceiling.md) are in the tree. This is a standalone follow-up.
 

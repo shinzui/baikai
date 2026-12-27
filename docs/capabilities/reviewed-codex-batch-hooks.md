@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T05:16:17Z"
 title: "Codex batch completion with reviewed hooks"
 type: Capability
 description: "Complete a Codex batch turn in a checked app-server thread and return the native PreToolUse denials reported for that turn."
@@ -14,6 +15,9 @@ packages: [baikai-openai]
 interface: [Baikai.Provider.OpenAI.Cli, Baikai.Provider.OpenAI.ReviewedHooks, Baikai.Provider.OpenAI.HookEvidence]
 requires: [CAP-15]
 evidence:
+  - kind: test
+    resource: scripts/probe-codex-hook-policy.py
+    proves: "Native review and rejection before model traffic, thread isolation, cancellation and explicit retry against a local model fixture."
   - kind: test
     resource: baikai-openai/test/HookEvidenceSpec.hs
     proves: "Inventory checks require the exact reviewed executable handler, and structured outcomes distinguish reported denials, ordinary failures, and missing evidence."
@@ -31,3 +35,13 @@ the effective inventory before the callback runs. Inside the callback,
 `completeReviewedCodexCli` returns the final answer and reported denials
 from that thread. The application decides how a reported denial affects
 its operation.
+
+Current source also supports `CodexHooksFile` in the stock batch
+configuration. Direct and reassembled calls use separate checked threads.
+For scoped calls leave `policyInput` unset and use
+`completeReviewedCodexCliDetailed` to retain `Incomplete` observations on
+failure. `ReviewedTurnSuccess` with `Reported []` means a balanced turn
+with no exposed refusals. A declined item carries its native ID, while a
+blocked hook carries an opaque run ID. The legacy result cannot represent
+a declined item and returns an error. Strict model-call evidence is unavailable.
+These additions await release.
