@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T06:05:18Z"
 type: Guide
 title: Kit Packages
 description: Integrate the shared kit installer lifecycle for agent skills and subagents.
@@ -147,6 +148,8 @@ legacy Codex skills as shared and suggests an explicit reinstall with
 default; an explicit install flag persists across updates.
 
 ## Codex command approvals
+
+Available in `baikai-kit 0.5.0.0`.
 
 A skill can ship a native Codex rules file alongside its instructions. List
 both in the skill's `kit.json` entry:

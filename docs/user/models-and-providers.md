@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T06:05:18Z"
 type: Reference
 title: Models & Providers
 description: Reference model records, the generated catalog, provider registries, and compatibility.
@@ -505,6 +506,8 @@ Since 2026-12-13 baikai sends that version, so it drops `temperature` and
 `top_p` on every Claude model; see [Sampling parameters](#sampling-parameters).
 
 ### GPT-6.3 Astra
+
+Use `baikai 0.12.0.0` and `baikai-openai 0.8.0.0` for persistent reasoning.
 
 Select the `openai_gpt_6_3_astra` binding from `Baikai.Models.Generated` to
 use OpenAI Responses with text or images. Its context window is 1,050,000

@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T06:05:18Z"
 type: Tutorial
 title: Getting Started
 description: Install Baikai, register providers, and make first blocking and streaming calls.
@@ -38,6 +39,9 @@ records and launchers, plus a `register :: IO ()` that installs its
 handlers into the central `Baikai.Provider.Registry`.
 
 ## Install
+
+For an existing 0.11 project, the [Seihou migration](../../blueprints/baikai-upgrade/README.md)
+covers the 0.12 core, both 0.8 adapters and matching companion versions.
 
 baikai is on Hackage. Add what you need to your project's `.cabal`
 file:

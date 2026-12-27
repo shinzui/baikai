@@ -1,6 +1,7 @@
 # Bundle Update Log
 
 ## 2026-12-27
+* **Release**: IR-14 ships in core 0.12, both adapters 0.8 and agent 0.4. Consumer rollout remains separate.
 * **Update**: [IR-14](carry-caller-supplied-tool-policy-and-refusal-evidence-on-unattended-runs.md) completed its six source checks in plan 110. Package releases and consumer rollout remain open.
 
 ## 2026-11-30

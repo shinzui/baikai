@@ -99,7 +99,7 @@ flow regardless of which provider is on the other side.
 - **Custom providers.** Register your own handler under a `Custom` tag
   for any API baikai doesn't ship.
 
-### Caller policy and tool reports (unreleased)
+### Caller policy and tool reports
 
 For one [unattended run](docs/user/unattended-agent-runs.md#pass-a-claude-settings-file-for-one-run)
 use `--claude-settings FILE` with operator permission or `--codex-hooks FILE`
@@ -110,7 +110,7 @@ sensitive data. The caller owns acceptance, retries and receipts.
 
 ### Codex hook evidence
 
-Codex app-server clients can use the source version of
+Codex app-server clients can use
 `Baikai.Provider.OpenAI.HookEvidence` in `baikai-openai`. Before a turn, pass the
 thread's `hooks/list` result and each reviewed handler's key and hash to
 `requireReviewedPreToolUseHook`. During the turn, `parsePreToolUseCompletion`
@@ -122,7 +122,7 @@ a local model fixture.
 ## Upgrading from Baikai 0.11
 
 The [Seihou upgrade blueprint](blueprints/baikai-upgrade/README.md) helps
-existing projects migrate to the planned 0.12 core API. Preview the changes
+existing projects migrate to the 0.12 core API. Preview the changes
 to command builders, record construction and tool policy before running
 the migration. The core version selects the migration. Adapter packages
 keep their own versions.
@@ -140,15 +140,15 @@ dependents.
 
 | Package              | Hackage    | What's inside |
 |----------------------|------------|---------------|
-| **`baikai`**         | [0.11.0.0](https://hackage.haskell.org/package/baikai) | The core abstraction: `Model`, `Context`, `Options`, typed `Content`, `Tool`, the streaming event protocol, the provider registry, `Usage`/`Cost`, the error model, interactive-launch and agent-asset types, and the generated model catalog (`Baikai.Models.Generated`). The public surface is the top-level `Baikai` module; opt-in subsystems with their own vocabularies — tracing (`Baikai.Trace`), embeddings (`Baikai.Embedding`), the JSONL call log (`Baikai.Cost.Log`), pricing lookup, and the catalog — are imported directly. `Baikai.Prelude` re-exports `lens` + `generic-lens`. |
-| **`baikai-claude`**  | [0.7.3.1](https://hackage.haskell.org/package/baikai-claude) | Anthropic providers: the Messages **API** provider and the `claude -p` **CLI** provider, plus the Claude Code **interactive** launcher (`launchClaudeInteractive`). |
-| **`baikai-openai`**  | [0.7.4.0](https://hackage.haskell.org/package/baikai-openai) | OpenAI providers: the Chat Completions **API** provider (also serves every OpenAI-compatible host), the native **Responses API** provider (`Baikai.Provider.OpenAI.Responses`, registered explicitly), and the `codex exec` **CLI** provider, plus the Codex **interactive** launcher (`launchCodexInteractive`). |
-| **`baikai-typesafe`** | [0.1.0.2](https://hackage.haskell.org/package/baikai-typesafe) | Explicitly registered TypeSafe System One provider for closed-set judgments, with strict request/reply validation, atomic streaming, and preserved answer distributions and confidence. |
-| **`baikai-trace-otel`** | [0.4.1.2](https://hackage.haskell.org/package/baikai-trace-otel) | An opt-in OpenTelemetry `TraceSink` adapter (`otelSink`). Wiring it into `Baikai.Trace.withTrace` produces one OTel span per provider call with GenAI semantic-convention attributes plus baikai-specific cost and latency. |
-| **`baikai-effectful`** | [0.5.0.1](https://hackage.haskell.org/package/baikai-effectful) | A thin, policy-free [`effectful`](https://hackage.haskell.org/package/effectful) binding over baikai's transport: the dynamic `Baikai` effect (`Complete` / `StreamCollect` / `StreamCollectTraced` / `StreamEach`) and interpreters over a real or fake provider. |
-| **`baikai-kit`**     | [0.4.0.4](https://hackage.haskell.org/package/baikai-kit) | Shared kit installer for command-line tools that ship a git-hosted kit of local AI-agent skills and subagents: listing, install (by name or through a tool-supplied chooser) with per-item tool-only or shared visibility, update, uninstall, status with local-edit and visibility detection, versioned JSON output, and the discovery helpers an interactive session mounts. |
-| **`baikai-mcp`**     | [0.1.0.1](https://hackage.haskell.org/package/baikai-mcp) | Bounded Model Context Protocol client (MCP 2026-07-28, with handshake-era and deprecated HTTP+SSE profiles): remote Streamable HTTP and caller-owned stdio streams, a per-send host hook, tool discovery and descriptor-bound invocation, resources and prompts, static and OAuth credentials. See [MCP Client](docs/user/mcp-client.md). |
-| **`baikai-agent`**   | [0.3.0.0](https://hackage.haskell.org/package/baikai-agent) | **Unattended** coding-agent runs, plus the **`baikai` executable** (`agent run`, `agent show`, `agent list`, `agent review-codex-hooks`). `runAgentCommand` spawns `claude` or `codex` with no terminal and no human, delivers the prompt on standard input, drains both output streams within a byte limit, and on timeout terminates the whole process group. `Baikai.Agent.Config` resolves a named job from layered KDL files with per-value provenance, and loads the operator policy ceiling from user scope only. |
+| **`baikai`**         | [0.12.0.0](https://hackage.haskell.org/package/baikai) | The core abstraction: `Model`, `Context`, `Options`, typed `Content`, `Tool`, the streaming event protocol, the provider registry, `Usage`/`Cost`, the error model, interactive-launch and agent-asset types, and the generated model catalog (`Baikai.Models.Generated`). The public surface is the top-level `Baikai` module; opt-in subsystems with their own vocabularies — tracing (`Baikai.Trace`), embeddings (`Baikai.Embedding`), the JSONL call log (`Baikai.Cost.Log`), pricing lookup, and the catalog — are imported directly. `Baikai.Prelude` re-exports `lens` + `generic-lens`. |
+| **`baikai-claude`**  | [0.8.0.0](https://hackage.haskell.org/package/baikai-claude) | Anthropic providers: the Messages **API** provider and the `claude -p` **CLI** provider, plus the Claude Code **interactive** launcher (`launchClaudeInteractive`). |
+| **`baikai-openai`**  | [0.8.0.0](https://hackage.haskell.org/package/baikai-openai) | OpenAI providers: the Chat Completions **API** provider (also serves every OpenAI-compatible host), the native **Responses API** provider (`Baikai.Provider.OpenAI.Responses`, registered explicitly), and the `codex exec` **CLI** provider, plus the Codex **interactive** launcher (`launchCodexInteractive`). |
+| **`baikai-typesafe`** | [0.1.0.3](https://hackage.haskell.org/package/baikai-typesafe) | Explicitly registered TypeSafe System One provider for closed-set judgments, with strict request/reply validation, atomic streaming, and preserved answer distributions and confidence. |
+| **`baikai-trace-otel`** | [0.4.1.3](https://hackage.haskell.org/package/baikai-trace-otel) | An opt-in OpenTelemetry `TraceSink` adapter (`otelSink`). Wiring it into `Baikai.Trace.withTrace` produces one OTel span per provider call with GenAI semantic-convention attributes plus baikai-specific cost and latency. |
+| **`baikai-effectful`** | [0.5.0.2](https://hackage.haskell.org/package/baikai-effectful) | A thin, policy-free [`effectful`](https://hackage.haskell.org/package/effectful) binding over baikai's transport: the dynamic `Baikai` effect (`Complete` / `StreamCollect` / `StreamCollectTraced` / `StreamEach`) and interpreters over a real or fake provider. |
+| **`baikai-kit`**     | [0.5.0.0](https://hackage.haskell.org/package/baikai-kit) | Shared kit installer for command-line tools that ship a git-hosted kit of local AI-agent skills and subagents: listing, install (by name or through a tool-supplied chooser) with per-item tool-only or shared visibility, update, uninstall, status with local-edit and visibility detection, versioned JSON output, and the discovery helpers an interactive session mounts. |
+| **`baikai-mcp`**     | [0.1.0.2](https://hackage.haskell.org/package/baikai-mcp) | Bounded Model Context Protocol client (MCP 2026-07-28, with handshake-era and deprecated HTTP+SSE profiles): remote Streamable HTTP and caller-owned stdio streams, a per-send host hook, tool discovery and descriptor-bound invocation, resources and prompts, static and OAuth credentials. See [MCP Client](docs/user/mcp-client.md). |
+| **`baikai-agent`**   | [0.4.0.0](https://hackage.haskell.org/package/baikai-agent) | **Unattended** coding-agent runs, plus the **`baikai` executable** (`agent run`, `agent show`, `agent list`, `agent review-codex-hooks`). `runAgentCommand` spawns `claude` or `codex` with no terminal and no human, delivers the prompt on standard input, drains both output streams within a byte limit, and on timeout terminates the whole process group. `Baikai.Agent.Config` resolves a named job from layered KDL files with per-value provenance, and loads the operator policy ceiling from user scope only. |
 | `baikai-smoke`       | internal   | Live smoke tests across every shipped provider. API cases skip when their keys are absent; batch CLI cases run whenever `claude` or `codex` is on `PATH`. Not published — useful as worked examples. |
 
 Packages version independently, so the numbers above move at different

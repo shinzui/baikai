@@ -1,5 +1,5 @@
 ---
-timestamp: "2026-12-27T05:16:17Z"
+timestamp: "2026-12-27T06:05:18Z"
 title: "Unattended coding-agent runs"
 type: Capability
 description: "Run Claude Code or Codex with no terminal and no human from Haskell: a provider-neutral capability profile, a pure operator ceiling that refuses an over-broad request instead of quietly weakening it, and a runner that delivers the prompt on stdin, bounds captured output, and on timeout interrupts, terminates, then kills the whole process group while keeping what it drained."
@@ -104,7 +104,7 @@ produced no result: a timeout reports `Left (RunTimedOut …)`, and a record
 hanging off the `Right` would be unreachable exactly there. See
 [CAP-19 — verifiable model-call evidence](model-call-evidence.md).
 
-On unreleased source, set `AgentSafety.policyInput` only at invocation.
+In `baikai-agent 0.4.0.0`, set `AgentSafety.policyInput` only at invocation.
 `AgentCeiling.policyPermissions` defaults to rejecting `ClaudeSettingsFile`
 and permitting `CodexHooksFile` subject to native review. Apply the ceiling,
 check raw arguments and call `resolvePolicyInput` before rendering Claude.

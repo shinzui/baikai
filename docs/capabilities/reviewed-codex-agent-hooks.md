@@ -1,5 +1,5 @@
 ---
-timestamp: "2026-12-27T05:16:17Z"
+timestamp: "2026-12-27T06:05:18Z"
 title: "Reviewed Codex hooks for unattended jobs"
 type: Capability
 description: "Review a native Codex PreToolUse configuration and collect reported denials in the JSON result of an unattended job."
@@ -38,7 +38,7 @@ thread's inventory before sending the prompt. The JSON result's
 
 Review again when the declarations change.
 
-On unreleased source, `policy.allow-codex-hooks` controls availability and
+In `baikai-agent 0.4.0.0`, `policy.allow-codex-hooks` controls availability and
 defaults to true. Review binds the handler declaration, leaving script
 contents under the caller's control. A hook can block a command and cannot
 approve it. On a deadline (75) or broken stream (77), `blockedHooks` and

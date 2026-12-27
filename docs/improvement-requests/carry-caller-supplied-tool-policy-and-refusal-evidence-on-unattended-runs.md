@@ -6,7 +6,7 @@ description: >-
   settings file, Codex hooks and rules) through a typed field, and report the tool calls the
   provider refused, so consumers stop rendering vendor policy flags and parsing vendor
   refusal output themselves.
-timestamp: 2026-12-27T05:18:48Z
+timestamp: "2026-12-27T06:05:18Z"
 requestId: IR-14
 status: completed
 origin: mori://shinzui/seihou
@@ -35,7 +35,8 @@ completed the source changes. The following checks cover the six acceptance crit
 6. [CLI Providers](../user/cli-providers.md) and [Unattended Agent Runs](../user/unattended-agent-runs.md)
    cover permissions, review, partial observations and the limits of attribution.
 
-Coordinated major versions, dependency bounds and package publication remain open.
+The public API ships in `baikai 0.12.0.0`, `baikai-claude 0.8.0.0`,
+`baikai-openai 0.8.0.0` and `baikai-agent 0.4.0.0`.
 [Consumer rollout](mori://shinzui/seihou/plans/127-let-callers-supply-tool-policy-for-batch-blueprint-runs-and-migrations)
 is separate. No downstream adoption is claimed.
 

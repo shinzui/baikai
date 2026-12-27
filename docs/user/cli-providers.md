@@ -3,7 +3,7 @@ type: Guide
 title: CLI Providers
 description: Configure and use Claude and Codex batch subprocess providers.
 docId: DOC-2
-timestamp: "2026-12-27T05:16:17Z"
+timestamp: "2026-12-27T06:05:18Z"
 tags: [providers, cli, claude, codex, subprocess]
 generated:
   by: human:nadeem
@@ -36,7 +36,8 @@ not a tool-equivalent feature path — see [Limitations](#limitations).
 
 ## Invocation policy and tool reports
 
-The typed file inputs and `toolReport` below are in the unreleased source.
+Use `baikai 0.12.0.0` and version `0.8.0.0` of either CLI adapter
+for typed file inputs and `toolReport`.
 Use a fresh registry for each job so a later invocation cannot inherit its
 settings. The embedding application owns `policyPermissions`. Keep private
 settings, hook scripts, receipts and file digests under your control.
@@ -52,7 +53,7 @@ Each entry in `allowedTools` is a separate grant, even with spaces or commas.
 ## Codex batch completion with reviewed hooks
 
 The scoped API shipped in `baikai-openai 0.7.4.0`. For a single completion
-on current source, set `CodexCli.policyInput = Just (CodexHooksFile file)`
+on `baikai-openai 0.8.0.0`, set `CodexCli.policyInput = Just (CodexHooksFile file)`
 on `CodexCli.defaultCodexCliConfig` and register `CodexCli.codexCliProvider cfg`
 in a fresh registry. Set `workingDir` to the reviewed workspace and use
 `extraDirs` for additional writable roots. The stock provider always uses a

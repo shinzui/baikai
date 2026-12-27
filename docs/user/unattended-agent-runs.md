@@ -1,5 +1,5 @@
 ---
-timestamp: "2026-12-27T05:16:17Z"
+timestamp: "2026-12-27T06:05:18Z"
 type: Runbook
 title: Unattended Agent Runs
 description: Configure, inspect, and run unattended coding-agent jobs safely.
@@ -153,7 +153,7 @@ printf 'reconcile the grammar with the lexer' | baikai agent run reconcile --pro
 
 ### Pass a Claude settings file for one run
 
-On unreleased source, enable trusted settings in your operator file outside
+With `baikai-agent 0.4.0.0`, enable trusted settings in your operator file outside
 the checkout. They can run arbitrary hooks and allow or deny tool calls.
 The path belongs to the invocation. Job configuration, environment and
 `--set` cannot select it. Neither full access nor raw argument permission

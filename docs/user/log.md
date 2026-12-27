@@ -1,6 +1,7 @@
 # Bundle Update Log
 
 ## 2026-12-27
+* **Release**: Updated the 0.12 upgrade path in Getting Started and the version requirements for CLI policy, asynchronous tools, persistent reasoning, Codex rules and MCP.
 * **Update**: [CLI Providers](cli-providers.md) and [Unattended Agent Runs](unattended-agent-runs.md) explain per-call permissions, native review, refusal evidence and migration checks.
 
 ## 2026-12-26

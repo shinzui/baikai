@@ -7,28 +7,22 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-The [Baikai upgrade blueprint](blueprints/baikai-upgrade/README.md) guides
-consumers through the planned core 0.11.0.0 → 0.12.0.0 transition.
+## [baikai 0.12.0.0] - 2026-12-26
+
+The [Seihou upgrade blueprint](blueprints/baikai-upgrade/README.md) guides
+consumers through the core 0.11.0.0 → 0.12.0.0 transition and the matching
+adapter, kit and agent updates.
 
 ### Changed (breaking)
 
-- `claudeCliCommand`, `codexCliCommand` and `codexCliCommandWith` now return
-  `Either AgentRenderError (FilePath, [String])`. Handle rejection before
-  destructuring the pair. Use the stock provider for reviewed Codex jobs.
-- Replace raw Claude `--settings` with `policyInput = Just (ClaudeSettingsFile file)`
-  and opt into `allowClaudeSettings` in `policyPermissions`. Use typed
-  `allowedTools` for separate grants. The unattended CLI accepts
-  `--claude-settings FILE` with `policy.allow-claude-settings #true`.
-  Reviewed Codex hooks remain enabled by default and require native review.
-  Raw settings and the hook trust bypass are refused.
-- Start from `defaultClaudeCliConfig`, `defaultCodexCliConfig`, `agentSafety`
-  and `defaultAgentCeiling` for the new fields. `Response`, `TerminalPayload`,
-  `AgentRunResult` and `AgentTimedOut` gain `toolReport`. Prefer `emptyResponse`,
-  `doneTerminal`, `errorTerminal` and `agentRunResult` or initialize explicitly
-  with `emptyToolReport`. Older response and event JSON remains readable.
-  Use `completeReviewedCodexCliDetailed` for partial evidence on failure.
-  Major releases and coordinated bounds for core, both adapters and the
-  agent package are pending.
+- `Response`, `TerminalPayload`, `AgentRunResult` and `AgentTimedOut` gain
+  `toolReport`. Use `emptyResponse`, `doneTerminal`, `errorTerminal` and
+  `agentRunResult` as bases or supply `emptyToolReport` for unobserved
+  results. Existing response and event JSON remains readable.
+- `AgentSafety.policyInput` selects one Claude settings or Codex hooks file.
+  `AgentCeiling.policyPermissions` gates the inputs independently. Start from
+  `agentSafety` and `defaultAgentCeiling`. Handle `PolicyInputRejected` in
+  exhaustive ceiling matches.
 - `ToolResult` and `ToolResultPayload` gain a strict `progress :: ToolProgress`
   field (`ToolFinished` or `ToolRunning`). Code that builds either record with
   record syntax must set it; the smart constructors set `ToolFinished`. JSON
@@ -37,6 +31,57 @@ consumers through the planned core 0.11.0.0 → 0.12.0.0 transition.
 - `AnthropicMessagesCompat` gains `supportsAsyncTools`, and `Context` gains
   `waitTool`. Both default to off (`False`, `Nothing`), and saved records
   without the keys decode that way.
+- Add GPT-6.3 Astra on OpenAI Responses and opt-in persistent reasoning on
+  supported Responses models and Codex. Public sum types gain
+  `ThinkingPersistent`, `ThinkingModePersistent`, `AssistantReplay`, and
+  `UnsupportedEffort`. Update downstream exhaustive matches for these
+  constructors. `OpenAIResponsesCompat` gains the `supportsPersistentReasoning`
+  field, which defaults to false. Model-call evidence advances to schema 2.9.
+
+### Removed
+
+- `Baikai.Models.Generated.anthropic_claude_sonnet_4_5` and its `allModels`
+  entry. Anthropic retired `claude-sonnet-4-5` on 2026-11-30, and requests to
+  it return HTTP 404. Use `anthropic_claude_sonnet_5_5`. The name is removed
+  without a deprecation release, an exception to the usual policy for models
+  their provider has already retired.
+
+### Added
+
+- `Baikai.ToolPolicy` separates tool refusals from completion, preserves
+  partial observations and keeps sensitive details out of call evidence.
+- `runAsyncToolLoop` and `runAsyncToolLoopWith` support asynchronous tool
+  results on compatible Claude models.
+- Add `anthropic_claude_opus_5_6` and `anthropic_claude_sonnet_5_6` on Claude
+  Messages, with short and one-hour cache-write prices, local refusal of forced
+  tool choice and prefill, and asynchronous tool results. Neither has fast mode
+  on the Claude API. Opus 5.6 needs 30-day data retention unless your
+  organization is eligible for zero data retention.
+
+### Fixed
+
+- `openai_gpt_5_6` and `openai_gpt_5_6_sol` now use OpenAI's standard rates
+  ($5/$30/$0.50/$6.25 per million, and $10/$45/$1/$12.50 above 272,000 input
+  tokens). The promotional rates in the catalog ended on 2026-11-30.
+- `openai_gpt_5_5` and `openai_gpt_5_4` now carry OpenAI's long-context rates.
+  Above 272,000 input tokens the whole request costs $10/$45/$1 (GPT-5.5) or
+  $5/$22.50/$0.50 (GPT-5.4) per million input, output and cache-read tokens.
+  The catalog used the short-context rates at every length, so
+  `Usage.cost` was too low for those requests.
+- `anthropic_claude_opus_4_8` no longer advertises fast mode, which Anthropic
+  removed on 2026-11-30. `SpeedFast` is dropped with
+  `fast_mode_dropped_unsupported_model` instead of producing a provider error.
+
+## [baikai-claude 0.8.0.0] - 2026-12-26
+
+### Changed (breaking)
+
+- Require `baikai ^>=0.12.0.0`. `claudeCliCommand` now returns
+  `Either AgentRenderError (FilePath, [String])`. Handle rejection before
+  launch. Start from `defaultClaudeCliConfig`, replace raw `--settings`
+  with `policyInput = Just (ClaudeSettingsFile file)` and require explicit
+  `allowClaudeSettings` in `policyPermissions`. Use typed `allowedTools`
+  for separate grants, including patterns containing commas.
 - The Claude Messages adapter sends `anthropic-version: 2026-10-21`, the latest
   API version, instead of `2023-06-01`. That version rejects `temperature`,
   `top_p` and `top_k` on every model, so `Options.temperature` and
@@ -53,35 +98,10 @@ consumers through the planned core 0.11.0.0 → 0.12.0.0 transition.
   `JsonSchema`. A compatible host that accepts the bare schema can still receive
   it through `JsonSchema`, which is sent unchanged.
 
-### Removed
-
-- `Baikai.Models.Generated.anthropic_claude_sonnet_4_5` and its `allModels`
-  entry. Anthropic retired `claude-sonnet-4-5` on 2026-11-30, and requests to
-  it return HTTP 404. Use `anthropic_claude_sonnet_5_5`. The name is removed
-  without a deprecation release, an exception to the usual policy for models
-  their provider has already retired.
-
-### Fixed
-
-- The Claude Messages adapter reports the stop reason
-  `schema_enforcement_failed` as an error with category `DecodeFailure`. Claude
-  5.6 and later models send it when the output does not match the requested
-  JSON schema. It used to end as a normal `Stop`, and `runAsyncToolLoop` could
-  keep the response in history while a worker was running.
-- `openai_gpt_5_6` and `openai_gpt_5_6_sol` now use OpenAI's standard rates
-  ($5/$30/$0.50/$6.25 per million, and $10/$45/$1/$12.50 above 272,000 input
-  tokens). The promotional rates in the catalog ended on 2026-11-30.
-- `openai_gpt_5_5` and `openai_gpt_5_4` now carry OpenAI's long-context rates.
-  Above 272,000 input tokens the whole request costs $10/$45/$1 (GPT-5.5) or
-  $5/$22.50/$0.50 (GPT-5.4) per million input, output and cache-read tokens.
-  The catalog used the short-context rates at every length, so
-  `Usage.cost` was too low for those requests.
-- `anthropic_claude_opus_4_8` no longer advertises fast mode, which Anthropic
-  removed on 2026-11-30. `SpeedFast` is dropped with
-  `fast_mode_dropped_unsupported_model` instead of producing a provider error.
-
 ### Added
 
+- Preserve reported tool denials, usage and session IDs on batch calls.
+  With settings selected, failure summaries omit private diagnostics.
 - Asynchronous tool results on Claude Messages. A slow tool can answer at once
   with a running result (`toolResultRunningText`) and send its final result in
   a later turn, and Claude can pause with its built-in `wait` tool (declare
@@ -96,20 +116,89 @@ consumers through the planned core 0.11.0.0 → 0.12.0.0 transition.
   both CLI providers refuse a wait tool or async history before dispatch.
   `isWaitCall`, `hasAsyncToolHistory` and `refuseAsyncToolHistory` are exported
   from `Baikai.Context`.
-- Add `anthropic_claude_opus_5_6` and `anthropic_claude_sonnet_5_6` on Claude
-  Messages, with short and one-hour cache-write prices, local refusal of forced
-  tool choice and prefill, and asynchronous tool results. Neither has fast mode
-  on the Claude API. Opus 5.6 needs 30-day data retention unless your
-  organization is eligible for zero data retention.
-- Add GPT-6.3 Astra on OpenAI Responses and opt-in persistent reasoning on
-  supported Responses models and Codex. Public sum types gain
-  `ThinkingPersistent`, `ThinkingModePersistent`, `AssistantReplay`, and
-  `UnsupportedEffort`. Update downstream exhaustive matches for these
-  constructors. `OpenAIResponsesCompat` gains the `supportsPersistentReasoning`
-  field, which defaults to false. Model-call evidence advances to schema 2.9.
+
+### Fixed
+
+- The Claude Messages adapter reports the stop reason
+  `schema_enforcement_failed` as an error with category `DecodeFailure`. Claude
+  5.6 and later models send it when the output does not match the requested
+  JSON schema. It used to end as a normal `Stop`, and `runAsyncToolLoop` could
+  keep the response in history while a worker was running.
+
+## [baikai-openai 0.8.0.0] - 2026-12-26
+
+### Changed (breaking)
+
+- Require `baikai ^>=0.12.0.0`. `codexCliCommand` and `codexCliCommandWith`
+  return `Either AgentRenderError (FilePath, [String])`. Handle rejection
+  before launch. Use `defaultCodexCliConfig` for `policyInput`,
+  `policyPermissions` and `extraDirs`. The hook trust bypass is refused.
+- OpenAI Chat, Responses and Codex reject asynchronous tool history.
+
+### Added
+
+- Stock batch calls with `CodexHooksFile` check the native inventory before
+  starting a turn. Use `completeReviewedCodexCliDetailed` for partial
+  evidence on failure. Plain exec preserves declines with optional IDs.
+- Support GPT-6.3 Astra, persistent reasoning and replay of timing items
+  on Responses. Codex forwards the persistent effort setting.
+
+## [baikai-typesafe 0.1.0.3] - 2026-12-26
+
+### Changed
+
+- Build the System One judgment provider against `baikai ^>=0.12.0.0`.
+
+## [baikai-trace-otel 0.4.1.3] - 2026-12-26
+
+### Changed
+
+- Build with `baikai ^>=0.12.0.0` and adapt terminal fixtures to `toolReport`.
+
+## [baikai-effectful 0.5.0.2] - 2026-12-26
+
+### Changed
+
+- Build the effectful binding against `baikai ^>=0.12.0.0`.
+
+## [baikai-kit 0.5.0.0] - 2026-12-26
+
+### Changed (breaking)
+
+- Require `baikai ^>=0.12.0.0`. Handle `InstallWithCodexRules` in
+  `InstallOptions` matches. `SidecarMeta` gains `codexRuleFile` and
+  `codexRuleHash`. Old sidecars decode with both fields absent.
+
+### Added
+
 - `baikai-kit` skills can ship a native `codex.rules` file. Install with
   `--with-codex-rules` to activate its command rules at project or user
   scope and manage them through status, update, and uninstall.
+
+## [baikai-mcp 0.1.0.2] - 2026-12-26
+
+### Changed
+
+- Build against `baikai ^>=0.12.0.0`. Project completed MCP tool results
+  with `progress = ToolFinished`.
+
+## [baikai-agent 0.4.0.0] - 2026-12-26
+
+### Changed (breaking)
+
+- Require `baikai ^>=0.12.0.0` and both adapters at `^>=0.8.0.0`.
+  Use `agentCliOptions` for the new `claudeSettings` field. Raw Claude
+  `--settings` and the Codex hook trust bypass are refused.
+
+### Added
+
+- Pass `--claude-settings FILE` on `agent run` after enabling
+  `policy.allow-claude-settings` in the operator file. Reviewed Codex
+  hooks remain enabled by default and require review on every declaration
+  change. Disable them with `policy.allow-codex-hooks`.
+- JSON results expose refusal and completion separately. Reviewed jobs
+  retain matched blocks after timeout or stream failure, including in
+  `blockedHooks`. Codex jobs accept persistent reasoning effort.
 
 ## [baikai-mcp 0.1.0.1] - 2026-11-30
 

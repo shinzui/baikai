@@ -55,7 +55,7 @@ evidence:
   - kind: module
     resource: baikai/src/Baikai/Provider/Cli/Internal.hs
     proves: "The shared subprocess vocabulary: ClaudeCliReport, CodexRunReport, the structured-output parsers, and the cached ExecutableIdentity probe."
-timestamp: "2026-12-27T05:16:17Z"
+timestamp: "2026-12-27T06:05:18Z"
 reviews:
   - kind: model
     reviewer: codex-cli
@@ -112,7 +112,7 @@ to both.
 This builds on [CAP-1 — provider-neutral model calls with registry
 dispatch](unified-provider-calls.md).
 
-On unreleased source, configure policy per call with a fresh registry.
+With either adapter at 0.8.0.0, configure policy per call with a fresh registry.
 The following Claude example opts into a trusted file and sends two grants.
 Use `response ^. #toolReport` on both success and error. The stock Codex
 provider uses [reviewed hooks](reviewed-codex-batch-hooks.md) when given a

@@ -2,21 +2,21 @@
 
 `baikai-upgrade` is an agent-guided Seihou migration for projects that use
 Baikai libraries or the `baikai agent` command. Its first [migration](migrations/0.11.0.0-to-0.12.0.0.md)
-covers the planned move from core 0.11.0.0 to 0.12.0.0. The target is
-unreleased. Preview now and apply once your package source provides the
-target family, or when deliberately testing a workspace that contains it.
+covers core 0.11.0.0 to 0.12.0.0. The matching releases are
+`baikai-claude` and `baikai-openai` 0.8.0.0, `baikai-agent` 0.4.0.0,
+`baikai-kit` 0.5.0.0, `baikai-mcp` 0.1.0.2, `baikai-typesafe` 0.1.0.3,
+`baikai-effectful` 0.5.0.2 and `baikai-trace-otel` 0.4.1.3.
 
 ## Install and preview
 
-Use Seihou with blueprint migrations and a configured CLI provider. Once
-this revision is available on the default branch, install the blueprint
+Use Seihou with blueprint migrations and a configured CLI provider. Install the blueprint
 from the Baikai repository.
 
 ```sh
 seihou install https://github.com/shinzui/baikai.git --module baikai-upgrade
 ```
 
-For a local preview before publication, run the following instead from a
+For a local preview, run the following instead from a
 Baikai checkout containing the committed blueprint.
 
 ```sh

@@ -1,5 +1,5 @@
 ---
-timestamp: "2026-12-27T05:16:17Z"
+timestamp: "2026-12-27T06:05:18Z"
 title: "The baikai agent command and layered KDL job configuration"
 type: Capability
 description: "Give a shell script one stable command — printf '%s' \"$prompt\" | baikai agent run <job> --prompt-stdin — and move the choice of Claude Code or Codex, its permissions, paths, and limits into KDL configuration resolved across five layers, with the operator's safety ceiling read from the operator's own file and nowhere else."
@@ -78,7 +78,7 @@ start, 75 timeout, 77 policy refusal, 78 configuration.
 This builds on [CAP-17 — unattended coding-agent runs](unattended-agent-runs.md),
 which supplies the vocabulary, the ceiling algebra, and the runner it drives.
 
-The unreleased `run` command accepts one of `--claude-settings FILE` or
+In `baikai-agent 0.4.0.0` the `run` command accepts one of `--claude-settings FILE` or
 `--codex-hooks FILE`. The operator controls `policy.allow-claude-settings`
 (default false) and `policy.allow-codex-hooks` (default true). Use
 `output "capture"` and `output-format "json"` for Claude, then `--json`

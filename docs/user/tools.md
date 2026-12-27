@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T06:05:18Z"
 type: Guide
 title: Tools
 description: Define tools and implement blocking and streaming tool-call round trips.
@@ -313,6 +314,8 @@ repair or retry history automatically, or request summaries to reconstruct
 opaque state.
 
 ## Asynchronous tool results
+
+Use `baikai 0.12.0.0` with `baikai-claude 0.8.0.0`.
 
 A tool that takes minutes, such as a test suite or a build, normally holds
 the whole conversation: the loop waits for it before sending the result.

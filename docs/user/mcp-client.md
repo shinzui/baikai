@@ -1,4 +1,5 @@
 ---
+timestamp: "2026-12-27T06:05:18Z"
 type: Guide
 title: MCP client
 description: "Connect to Model Context Protocol servers over HTTP or a caller-owned stdio stream, call approved tools, read resources and prompts, and supply credentials safely."
@@ -13,8 +14,8 @@ generated:
 
 `baikai-mcp` is a bounded client for the Model Context Protocol (MCP). It
 targets the 2026-07-28 revision and still reaches handshake-era servers. The
-current release is `baikai-mcp` 0.1.0.1 on Hackage, built against
-`baikai ^>=0.11.0.0`. It works with crypton 1.0 and 1.1.
+current release is `baikai-mcp` 0.1.0.2 on Hackage, built against
+`baikai ^>=0.12.0.0`. It works with crypton 1.0 and 1.1.
 
 An `McpConnection` is a local handle. It owns the binding to one server, the
 protocol era detected when it was opened and the request hook you supply. The

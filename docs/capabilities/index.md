@@ -26,12 +26,9 @@ breaking changes to the core — they are enumerated in `CHANGELOG.md` and each 
 took a major bump. A consumer should expect to read the changelog on every
 upgrade and should pin accordingly.
 
-Five records are `experimental` because their surface is genuinely outside that
-promise: `baikai-agent` (CAP-17, CAP-18) and `baikai-kit` (CAP-21) are both at
-0.2.0.x and have not been through a compatibility cycle, model-call evidence
-(CAP-19) rests substantially on `Baikai.Provider.Cli.Internal`, which is
-documented as outside the PVP contract, and the OpenAI Responses backend
-(CAP-23) is new in 0.7.0.0 with its replay-state encoding still likely to move.
+For experimental records, check the package release notes before upgrading.
+These include the unattended runner, kit installer, model-call evidence,
+Responses and policy reporting.
 
 ## What baikai provides
 
@@ -72,6 +69,10 @@ documented as outside the PVP contract, and the OpenAI Responses backend
 | [Persisted Responses output-item replay](responses-output-item-replay.md) | CAP-33 | `baikai-openai`, `baikai` | 0.7.4.0 | Preserve complete assistant and function-call items across stateless tool turns. |
 | [Codex batch completion with reviewed hooks](reviewed-codex-batch-hooks.md) | CAP-34 | `baikai-openai` | 0.7.4.0 | Check the effective hook inventory and return native pre-tool denials with the result. |
 | [Reviewed Codex hooks for unattended jobs](reviewed-codex-agent-hooks.md) | CAP-35 | `baikai-agent`, `baikai-openai` | 0.3.0.0 | Review a native hooks file and collect reported denials from a named Codex job. |
+| [Tool refusals and completion evidence](tool-refusal-reports.md) | CAP-36 | `baikai`, `baikai-claude`, `baikai-openai`, `baikai-agent` | 0.12.0.0 | Distinguish reported refusals from a successful answer and keep partial observations through failure. |
+| [Asynchronous Claude tool results](asynchronous-tool-results.md) | CAP-37 | `baikai`, `baikai-claude` | 0.12.0.0 | Return a running result, deliver its final result later and handle waits in a bounded loop. |
+| [Persistent reasoning on Responses](persistent-reasoning.md) | CAP-38 | `baikai-openai`, `baikai` | 0.8.0.0 | Request persistent reasoning with a hosted clock and carry the original deadline through tool calls. |
+| [Opt-in Codex command rules for skills](kit-codex-rules.md) | CAP-39 | `baikai-kit` | 0.5.0.0 | Activate a bundled Codex rules file explicitly and track it across updates and removal. |
 
 ## Deliberately excluded
 

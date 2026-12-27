@@ -1,6 +1,6 @@
 cabal-version: 3.4
 name: baikai-mcp
-version: 0.1.0.1
+version: 0.1.0.2
 synopsis: Model Context Protocol client for Baikai
 description:
   A bounded Model Context Protocol (MCP) client. Targets MCP 2026-07-28 over
@@ -82,7 +82,7 @@ library
   build-depends:
     aeson ^>=2.2,
     async ^>=2.2,
-    baikai ^>=0.11.0.0,
+    baikai ^>=0.12.0.0,
     base >=4.20 && <5,
     base64-bytestring ^>=1.2,
     bytestring ^>=0.12,

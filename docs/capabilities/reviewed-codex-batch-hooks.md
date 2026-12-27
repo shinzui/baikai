@@ -1,5 +1,5 @@
 ---
-timestamp: "2026-12-27T05:16:17Z"
+timestamp: "2026-12-27T06:05:18Z"
 title: "Codex batch completion with reviewed hooks"
 type: Capability
 description: "Complete a Codex batch turn in a checked app-server thread and return the native PreToolUse denials reported for that turn."
@@ -36,7 +36,7 @@ the effective inventory before the callback runs. Inside the callback,
 from that thread. The application decides how a reported denial affects
 its operation.
 
-Current source also supports `CodexHooksFile` in the stock batch
+`baikai-openai 0.8.0.0` also supports `CodexHooksFile` in the stock batch
 configuration. Direct and reassembled calls use separate checked threads.
 For scoped calls leave `policyInput` unset and use
 `completeReviewedCodexCliDetailed` to retain `Incomplete` observations on
@@ -44,4 +44,3 @@ failure. `ReviewedTurnSuccess` with `Reported []` means a balanced turn
 with no exposed refusals. A declined item carries its native ID, while a
 blocked hook carries an opaque run ID. The legacy result cannot represent
 a declined item and returns an error. Strict model-call evidence is unavailable.
-These additions await release.

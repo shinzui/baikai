@@ -1,6 +1,7 @@
 # Bundle Update Log
 
 ## 2026-12-27
+* **Release**: CAP-36 through CAP-39 cover refusal reports, asynchronous tools, persistent reasoning and kit rules. CAP-15, CAP-17, CAP-18, CAP-34 and CAP-35 now name the releases adding typed policy inputs and detailed reports.
 * **Update**: CAP-15, CAP-17, CAP-18, CAP-34 and CAP-35 describe typed policy inputs, checked commands and refusal reports on successful and interrupted calls. The changes are unreleased.
 
 ## 2026-12-26
